@@ -206,13 +206,13 @@ test('他社間請求：現金10,000円（CMが施工元）→ 請求6,000円・
   assert.strictEqual(g.net, -4000);
 });
 
-test('他社間請求：A（ユアマ5:5）・B（カード6:4）・C（現金）に分かれ、両方向の差額で精算', () => {
+test('他社間請求：A（ユアマ5:5）・B（カード6:4）・C（現金）に分かれ、両方向の差額で精算（事業を手で同じにした場合）', () => {
   const cs = [
     Object.assign({}, base, { id: 'a', date: '2026-10-02', customer: 'A1', sekou: CM, moto: 'ACY', media: 'ユアマイスター', payment: 'クレジットカード', sales: 16200 }),
     Object.assign({}, base, { id: 'b', date: '2026-10-03', customer: 'B1', sekou: CM, moto: 'ACY', media: 'ミツモア', payment: 'クレジットカード', sales: 14000 }),
     Object.assign({}, base, { id: 'c', date: '2026-10-04', customer: 'C1', sekou: CM, moto: 'ACY', media: 'ミツモア', payment: '現金', sales: 18500 }),
-    Object.assign({}, base, { id: 'd', date: '2026-10-05', customer: 'D1', sekou: 'ACY', moto: CM, media: 'ミツモア', payment: 'クレジットカード', sales: 12000, staff: 'x' }),
-    Object.assign({}, base, { id: 'e', date: '2026-10-06', customer: 'E1', sekou: 'ACY', moto: CM, media: 'ミツモア', payment: '現金', sales: 5000, staff: 'x' }),
+    Object.assign({}, base, { id: 'd', date: '2026-10-05', customer: 'D1', sekou: 'ACY', moto: CM, biz: CM, media: 'ミツモア', payment: 'クレジットカード', sales: 12000, staff: 'x' }),
+    Object.assign({}, base, { id: 'e', date: '2026-10-06', customer: 'E1', sekou: 'ACY', moto: CM, biz: CM, media: 'ミツモア', payment: '現金', sales: 5000, staff: 'x' }),
     Object.assign({}, base, { id: 'f', date: '2026-10-07', customer: 'F1', sekou: CM, moto: 'ACY', media: 'ミツモア', payment: '', sales: 9000 }),
   ];
   const g = K.interBill(cs, rules, settings, '2026-10', CM)[0];
@@ -233,6 +233,21 @@ test('他社間請求：スプシと同じく1件ごとに丸めず合計で円�
   const g = K.interBill([mk('p', '2026-11-01'), mk('q', '2026-11-02')], rules, settings, '2026-11', CM)[0];
   assert.strictEqual(g.out.total, 6837);
   assert.strictEqual(g.out.A[0].area, '九州');
+});
+
+test('他社に振った案件は、宮崎のクリーンモア案件でも「ありがとう」（11/28 高山様の例）', () => {
+  assert.strictEqual(K.bizOf({ area: '九州', sekou: 'ACY', moto: CM }), 'ありがとう');
+  assert.strictEqual(K.bizOf({ area: '宮崎', sekou: CM, moto: 'ACY' }), CM); // 他社の案件をクリーンモアが施工 → クリーンモア
+  assert.strictEqual(K.bizOf({ area: '長崎', sekou: CM, moto: CM }), CM);
+  assert.strictEqual(K.bizOf({ area: '関東', sekou: 'ACY', moto: CM }), 'ありがとう');
+});
+
+test('他社に振った案件（事業は自動）は「ありがとう」の他社間請求に入る', () => {
+  const cs = [Object.assign({}, base, { id: 'z', date: '2026-11-28', area: '九州', customer: '高山', sekou: 'ACY', moto: CM, media: 'ミツモア', payment: '現金', sales: 9500, staff: 'x' })];
+  const g = K.interBill(cs, rules, settings, '2026-11', '')[0];
+  assert.strictEqual(g.biz, 'ありがとう');
+  assert.strictEqual(g['in'].C[0].amount, 5700);
+  assert.strictEqual(K.interBill(cs, rules, settings, '2026-11', CM).length, 0);
 });
 
 console.log('\nすべて成功：' + n + '件');

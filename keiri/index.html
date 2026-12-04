@@ -132,7 +132,15 @@ var Keiri = (function(){
   var BIZ = [CM, ARIGATOU];
   // 事業の分け方：宮崎（菅さん）・長崎（代表）＝クリーンモア、それ以外の地域＝ありがとう
   var CM_AREAS = ['宮崎','長崎','九州'];
-  function bizOf(c){ if (c.biz && c.biz!=='auto') return c.biz; return (!c.area || CM_AREAS.indexOf(c.area)>=0) ? CM : ARIGATOU; }
+  // 事業の分け方（代表の指示 2026/12/4）
+  //  ・他社に振った案件（施工店が他社）は、クリーンモアの案件でも「ありがとう」
+  //  ・それ以外は地域で分ける：宮崎・長崎・九州＝クリーンモア、ほかの地域＝ありがとう
+  function bizOf(c){
+    if (c.biz && c.biz!=='auto') return c.biz;
+    var sk = (c.sekou||'').trim();
+    if (sk && BIZ.indexOf(sk)<0) return ARIGATOU;
+    return (!c.area || CM_AREAS.indexOf(c.area)>=0) ? CM : ARIGATOU;
+  }
   function isOwn(name){ return BIZ.indexOf((name||'').trim())>=0; }
   var STORES = [CM,'ACY','エアコンクリーニングさわやか','笑がお吉日','タスカル','アロー電工','DAIZEN','BASE',
     'ありがとう','生活空間','SSB','CF','アカデミー','Fアートクリーン','健心印','KSS','スマイルクリーン','＋α'];
@@ -747,6 +755,11 @@ var Store = (function(){
     '【現金預かりの精算】',
     '・菅さんが持っている現金は、毎月28日を目処に振り込んでもらう',
     '・28日頃に前月分の金額を伝えて、現金精算書を発行する',
+    '',
+    '【事業の分け方】',
+    '・宮崎（菅さん）・長崎（代表）の自社施工＝クリーンモア',
+    '・他社に振った案件（施工店が他社）は、クリーンモアの案件でも「ありがとう」に入れる（2026/12/4 代表指示）',
+    '・関東・関西など九州以外の地域＝ありがとう',
     '',
     '【他社間請求】',
     '・施工元6割・案件元4割で確定（ユアマイスターだけ5:5）。手数料は案件元が払う',
