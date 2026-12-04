@@ -196,4 +196,36 @@ test('宮崎・長崎はクリーンモア、それ以外の地域は「あり�
   assert.strictEqual(ar.rows[0].r.cmIncome, 10000 - 2500 - 6000);
 });
 
+test('他社間請求：現金10,000円（CMが施工元）→ 請求6,000円・預かり金10,000円・差額4,000円をCMが払う（マニュアル例の正しい計算）', () => {
+  const cs = [Object.assign({}, base, { id: 'x1', date: '2026-08-15', area: '宮崎', customer: '田中', sekou: CM, moto: 'ACY', media: 'ミツモア', payment: '現金', sales: 10000 })];
+  const g = K.interBill(cs, rules, settings, '2026-08', CM)[0];
+  assert.strictEqual(g.partner, 'ACY');
+  assert.strictEqual(g.out.C[0].amount, 6000);
+  assert.strictEqual(g.out.total, 6000);
+  assert.strictEqual(g.out.cash, 10000);
+  assert.strictEqual(g.net, -4000);
+});
+
+test('他社間請求：A（ユアマ5:5）・B（カード6:4）・C（現金）に分かれ、両方向の差額で精算', () => {
+  const cs = [
+    Object.assign({}, base, { id: 'a', date: '2026-10-02', customer: 'A1', sekou: CM, moto: 'ACY', media: 'ユアマイスター', payment: 'クレジットカード', sales: 16200 }),
+    Object.assign({}, base, { id: 'b', date: '2026-10-03', customer: 'B1', sekou: CM, moto: 'ACY', media: 'ミツモア', payment: 'クレジットカード', sales: 14000 }),
+    Object.assign({}, base, { id: 'c', date: '2026-10-04', customer: 'C1', sekou: CM, moto: 'ACY', media: 'ミツモア', payment: '現金', sales: 18500 }),
+    Object.assign({}, base, { id: 'd', date: '2026-10-05', customer: 'D1', sekou: 'ACY', moto: CM, media: 'ミツモア', payment: 'クレジットカード', sales: 12000, staff: 'x' }),
+    Object.assign({}, base, { id: 'e', date: '2026-10-06', customer: 'E1', sekou: 'ACY', moto: CM, media: 'ミツモア', payment: '現金', sales: 5000, staff: 'x' }),
+    Object.assign({}, base, { id: 'f', date: '2026-10-07', customer: 'F1', sekou: CM, moto: 'ACY', media: 'ミツモア', payment: '', sales: 9000 }),
+  ];
+  const g = K.interBill(cs, rules, settings, '2026-10', CM)[0];
+  assert.strictEqual(g.out.A[0].amount, 8100);
+  assert.strictEqual(g.out.B[0].amount, 8400);
+  assert.strictEqual(g.out.C[0].amount, 11100);
+  assert.strictEqual(g.out.total, 27600); // ACY 10月の請求額と同じ組み立て
+  assert.strictEqual(g['in'].B[0].amount, 7200);
+  assert.strictEqual(g['in'].C[0].amount, 3000);
+  assert.strictEqual(g['in'].total, 10200);
+  assert.strictEqual(g.problems.length, 1); // 決済方法が未入力のものは推測で入れない
+  // 受け取る 27,600 + ACYの預かり現金 5,000 ／ 払う 10,200 + CMの預かり現金 18,500
+  assert.strictEqual(g.net, 27600 + 5000 - 10200 - 18500);
+});
+
 console.log('\nすべて成功：' + n + '件');

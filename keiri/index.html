@@ -87,6 +87,11 @@ th{font-size:12px;color:var(--sub);font-weight:600}
 .actions{display:flex;gap:8px;flex-wrap:wrap}
 .hidden{display:none!important}
 .mg{color:var(--main)!important;border-top:1px solid var(--line);padding-top:10px}
+.doc{border:1px solid var(--line);border-radius:10px;padding:10px;margin:10px 0;background:#fcfdfd}
+.doc h3{margin:0 0 4px;font-size:15px}
+.kv{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed var(--line)}
+.kv.big{font-size:17px;border-bottom:0;padding-top:8px}
+.ok-t{color:#18794e!important}.bad-t{color:#c0392b!important}
 .seg{display:flex;gap:6px;margin:0 0 10px}
 .seg button{flex:1;min-height:40px;padding:6px 8px;font-size:15px}
 .seg button.on{background:var(--main);color:#fff;border-color:var(--main);font-weight:700}
@@ -111,6 +116,7 @@ details summary{cursor:pointer;min-height:36px;padding:6px 0}
   <a href="#cases" data-t="cases"><span class="ic">📋</span>案件一覧</a>
   <a href="#new" data-t="new"><span class="ic">➕</span>案件入力</a>
   <a href="#check" data-t="check"><span class="ic">✅</span>チェック</a>
+  <a href="#inter" data-t="inter"><span class="ic">🤝</span>他社間</a>
   <a href="#rules" data-t="rules"><span class="ic">⚙️</span>経理ルール</a>
 </nav>
 
@@ -401,7 +407,55 @@ var Keiri = (function(){
     return t;
   }
 
-  return {CM:CM, ACY:ACY, ARIGATOU:ARIGATOU, BIZ:BIZ, bizOf:bizOf, isOwn:isOwn, isNoReward:isNoReward, MEDIA:MEDIA, PAYMENTS:PAYMENTS, AREAS:AREAS, STORES:STORES, CHECKLIST:CHECKLIST,
+  // ---------- 他社間請求（相手の会社ごと・施工月ごと） ----------
+  // out：自社が施工元 → 自社が「請求書」、相手が「支払い通知書」を出す
+  // in ：相手が施工元 → 相手が「請求書」、自社が「支払い通知書」を出す
+  // 区分 A＝ユアマイスター（5:5）／B＝カード・PayPayなど（お金は案件元）／C＝現金（お金は施工元が預かる）
+  function interSection(c){
+    if (c.media==='ユアマイスター') return 'A';
+    if (!c.payment) return '';
+    return c.payment==='現金' ? 'C' : 'B';
+  }
+  function sheetPayment(c){
+    if (c.payment==='現金') return '現金';
+    if (c.payment==='PayPay') return 'PayPay';
+    if (['ミツモア','くらしのマーケット','ユアマイスター','おうちにプロ'].indexOf(c.media)>=0) return 'サイト内決済';
+    if (c.payment==='クレジットカード') return '自社カード決済';
+    return c.payment||'';
+  }
+  function interBill(cases, rules, settings, month, biz){
+    var groups = {};
+    cases.forEach(function(c){
+      if (c.deleted || (c.date||'').slice(0,7)!==month) return;
+      if (biz && bizOf(c)!==biz) return;
+      var r = calcCase(c, rules, settings);
+      if (r.type!=='cm-moto' && r.type!=='cm-sekou') return;
+      var key = r.biz+'|'+r.partner;
+      var g = groups[key] = groups[key] || {key:key, biz:r.biz, partner:r.partner,
+        out:{A:[],B:[],C:[],total:0,cash:0}, 'in':{A:[],B:[],C:[],total:0,cash:0}, problems:[]};
+      var dir = r.type==='cm-sekou' ? 'out' : 'in';
+      var sec = interSection(c);
+      if (r.sales===null){ g.problems.push({c:c, msg:'売上が未入力'}); return; }
+      if (!sec){ g.problems.push({c:c, msg:'決済方法が未入力（A/B/Cの区分が決まりません）'}); return; }
+      if (r.cmShare===null || r.cmIncome===null){ g.problems.push({c:c, msg:'分配率・手数料が決まらず計算できません'}); return; }
+      var rate = dir==='out' ? r.cmShare : 1-r.cmShare;          // 施工元の割合
+      var amount = dir==='out' ? r.cmIncome : r.partnerAmt;        // 施工元の取り分＝請求額
+      var item = {c:c, date:c.date, customer:c.customer||'', media:c.media||'', payment:sheetPayment(c), sales:r.sales, rate:rate, amount:amount};
+      var d = g[dir]; d[sec].push(item); d.total += amount; if (sec==='C') d.cash += r.sales;
+    });
+    return Object.keys(groups).sort().map(function(k){
+      var g = groups[k];
+      ['out','in'].forEach(function(dir){ ['A','B','C'].forEach(function(sec){ g[dir][sec].sort(function(a,b){ return (a.date||'').localeCompare(b.date||''); }); }); });
+      // 受け取る＝自社の請求額＋相手が預かった現金（全額返してもらう）
+      // 払う　　＝相手の請求額＋自社が預かった現金（全額返す）
+      g.receive = g.out.total + g['in'].cash;
+      g.pay = g['in'].total + g.out.cash;
+      g.net = g.receive - g.pay;
+      return g;
+    });
+  }
+
+  return {CM:CM, ACY:ACY, interBill:interBill, interSection:interSection, ARIGATOU:ARIGATOU, BIZ:BIZ, bizOf:bizOf, isOwn:isOwn, isNoReward:isNoReward, MEDIA:MEDIA, PAYMENTS:PAYMENTS, AREAS:AREAS, STORES:STORES, CHECKLIST:CHECKLIST,
           DEFAULT_RULES:DEFAULT_RULES, ruleLabel:ruleLabel, getRule:getRule, calcCase:calcCase, summarize:summarize,
           checklistState:checklistState, receiver:receiver, isCmStaff:isCmStaff, num:num, isBlank:isBlank, yen:yen, pct:pct};
 })();
@@ -412,7 +466,7 @@ if (typeof module!=='undefined') module.exports = Keiri;
 <script>
 var Store = (function(){
   var onGas = typeof google!=='undefined' && google.script && google.script.run;
-  var LS = 'cleanmore-keiri-demo-v5';
+  var LS = 'cleanmore-keiri-demo-v6';
 
   function gasCall(fn, arg){
     return new Promise(function(res, rej){
@@ -432,6 +486,8 @@ var Store = (function(){
       {date:'2026-11-18', customer:'長崎例男', area:'長崎', sekou:C, moto:C, media:'ユアマイスター', payment:'クレジットカード', sales:9000, staff:'代表（本部）', transport:0, parking:0, allowance:0, memo:'長崎のユアマイスターは業務委託料（手数料なし）'},
       {date:'2026-11-15', customer:'仮名さくら', area:'宮崎', sekou:C, moto:'ACY', media:'おうちにプロ', payment:'クレジットカード', sales:10000, staff:'菅 良太', chkLine:true, chkInsta:true, transport:0, parking:0, allowance:0},
       {date:'2026-11-20', customer:'試験美咲', area:'宮崎', sekou:C, moto:'笑がお吉日', media:'ユアマイスター', payment:'クレジットカード', sales:6837, staff:'菅 良太', chkReview:true, chkLine:true, chkInsta:true, transport:0, parking:0, allowance:0},
+      {date:'2026-11-22', customer:'見積春子', area:'宮崎', sekou:C, moto:'ACY', media:'ミツモア', payment:'現金', sales:18500, staff:'菅 良太', chkReview:true, chkLine:true, transport:0, parking:0, allowance:0, memo:'ACYの案件をクリーンモアが施工（現金）'},
+      {date:'2026-11-24', customer:'仮想夏男', area:'宮崎', sekou:'ACY', moto:C, media:'ミツモア', payment:'クレジットカード', sales:14000, staff:'（ACYスタッフ）', memo:'クリーンモアの案件をACYが施工'},
       {date:'2026-11-26', customer:'検証健太', area:'宮崎', sekou:C, moto:C, media:'ホームページ', payment:'クレジットカード', sales:33800, staff:'菅 良太', transport:1200, parking:0, allowance:0},
       {date:'2026-12-01', customer:'模擬太郎', area:'宮崎', sekou:C, moto:C, media:'くらしのマーケット', payment:'NP後払い', sales:11000, staff:'菅 良太', chkLine:true},
       {date:'2026-12-02', customer:'サンプル涼子', area:'宮崎', sekou:C, moto:C, media:'ミツモア', payment:'現金', sales:12000, staff:'菅 良太', chkReview:true, chkLine:true, chkInsta:true, transport:0, parking:0, allowance:0},
@@ -763,6 +819,82 @@ var Store = (function(){
     bindChecklist(viewCheck);
   }
 
+  // ---------- 他社間請求 ----------
+  var SEC_LABEL = {A:'【A】ユアマイスター（サイト内決済・5:5）', B:'【B】ミツモア・おうちにプロ・くらしのマーケット・自社案件（カード・PayPayなど）', C:'【C】現金（施工元が現金を預かっている）'};
+  function interDoc(g, dir){
+    var d = g[dir], own = g.biz, ptn = g.partner;
+    var sekou = dir==='out' ? own : ptn, moto = dir==='out' ? ptn : own;
+    if (!d.A.length && !d.B.length && !d.C.length) return '';
+    var rows = ['A','B','C'].map(function(sec){
+      if (!d[sec].length) return '';
+      var sub = d[sec].reduce(function(a,x){ return a+x.amount; },0);
+      return '<h3 class="mg">'+SEC_LABEL[sec]+'　小計 '+yen(sub)+'</h3><div class="tablewrap"><table><tr><th>作業日</th><th>お客様</th><th>媒体</th><th>支払い方法</th><th>決済額</th><th>施工元の割合</th><th>請求額</th></tr>'+
+        d[sec].map(function(x){ return '<tr><td>'+esc(x.date.slice(5).replace('-','/'))+'</td><td><a href="#case-'+esc(x.c.id)+'">'+esc(x.customer)+'</a></td><td>'+esc(x.media)+'</td><td>'+esc(x.payment)+'</td><td class="n">'+yen(x.sales)+'</td><td class="n">'+K.pct(x.rate)+'</td><td class="n">'+yen(x.amount)+'</td></tr>'; }).join('')+
+        '</table></div><div class="actions"><button type="button" class="small" data-copy="'+esc(g.key+'|'+dir+'|'+sec)+'">この区分を貼り付け用にコピー</button></div>';
+    }).join('');
+    return '<div class="doc"><h3>'+(dir==='out' ? '📤 '+esc(own)+'の請求書 → '+esc(ptn)+' 御中' : '📥 '+esc(ptn)+'からの請求書（'+esc(own)+'が支払い通知書を出す）')+'</h3>'+
+      '<p class="muted">施工元：'+esc(sekou)+'／案件元：'+esc(moto)+'。件名「'+Number(state.month.slice(5))+'月の業務委託費用」</p>'+
+      '<div class="kv"><span>請求金額（税込）＝A＋B＋C</span><b>'+yen(d.total)+'</b></div>'+rows+
+      (d.C.length ? '<div class="alert info">現金分があるので「預かり金ご精算書」も必要：'+esc(sekou)+' → '+esc(moto)+' 御中、受領現金総額 <b>'+yen(d.cash)+'</b></div>' : '')+'</div>';
+  }
+  function viewInter(){
+    var list = K.interBill(D.cases, D.rules, D.settings, state.month, state.biz);
+    var st = D.settings['inter-'+state.month] || {};
+    var due = shiftMonth(state.month, 1);
+    app.innerHTML = monthBar()+
+      '<div class="card"><h2>他社間請求（'+monthLabel(state.month)+'施工分）</h2>'+
+      '<p class="muted">提出 '+monthLabel(due)+'4日まで／内容確定 5日まで／振込 '+monthLabel(due)+'末。施工元6：案件元4（ユアマイスターは5:5）、手数料を引く前の売上で分けます。</p>'+
+      '<p class="muted">「貼り付け用にコピー」は、請求書スプシの「作業日・発注者・住所・決済額・支払い方法」の列に<b>値のみ貼り付け</b>できる形です（住所は空欄。割合と請求額はスプシの計算式のまま）。</p></div>'+
+      (list.length ? list.map(function(g){
+        var s = st[g.key] || {};
+        function chk(k, l){ return '<label class="cl-item"><input type="checkbox" data-ik="'+esc(g.key)+'" data-ikk="'+k+'"'+(s[k]?' checked':'')+'><span class="lbl">'+l+(s[k]?' <span class="badge ok">'+esc(String(s[k]).slice(5).replace('-','/'))+'</span>':'')+'</span></label>'; }
+        function cmp(k, mine, l){ var v = s[k]; var has = v!==undefined && v!=='' && v!==null;
+          return '<label class="f"><span>'+l+'（アプリの計算 '+yen(mine)+'）</span><input type="text" inputmode="numeric" data-iv="'+esc(g.key)+'" data-ivk="'+k+'" value="'+(has?esc(v):'')+'" placeholder="未入力">'+
+            (has ? (K.num(v)===mine ? '<small class="ok-t">✅ 一致（相違なし）</small>' : '<small class="bad-t">❌ '+yen(Math.abs(K.num(v)-mine))+' 違います。相手の経理担当と調整してください</small>') : '')+'</label>'; }
+        var hasOut = g.out.A.length+g.out.B.length+g.out.C.length, hasIn = g['in'].A.length+g['in'].B.length+g['in'].C.length;
+        return '<div class="card"><h2>'+esc(g.partner)+'　<span class="muted">（'+esc(g.biz)+'）</span></h2>'+
+          (g.problems.length ? '<div class="alert warn">計算に入れていない案件 '+g.problems.length+'件（推測では入れません）：'+g.problems.map(function(p){ return '<a href="#case-'+esc(p.c.id)+'">'+esc(p.c.date+' '+(p.c.customer||''))+'</a>：'+esc(p.msg); }).join('、')+'</div>' : '')+
+          interDoc(g,'out')+interDoc(g,'in')+
+          '<h3 class="mg">精算のまとめ（振込は差額で1回）</h3>'+
+          '<div class="kv"><span>'+esc(g.biz)+'の請求額</span><b>'+yen(g.out.total)+'</b></div>'+
+          (g['in'].cash ? '<div class="kv"><span>'+esc(g.partner)+'が預かった現金（返してもらう）</span><b>'+yen(g['in'].cash)+'</b></div>' : '')+
+          '<div class="kv"><span>'+esc(g.partner)+'の請求額</span><b>−'+yen(g['in'].total)+'</b></div>'+
+          (g.out.cash ? '<div class="kv"><span>'+esc(g.biz)+'が預かった現金（返す）</span><b>−'+yen(g.out.cash)+'</b></div>' : '')+
+          '<div class="kv big"><span>'+(g.net>=0 ? esc(g.partner)+' → '+esc(g.biz)+' に振込' : esc(g.biz)+' → '+esc(g.partner)+' に振込')+'</span><b>'+yen(Math.abs(g.net))+'</b></div>'+
+          '<h3 class="mg">照合（相手の書類の金額を入れると自動で比べます）</h3>'+
+          (hasOut ? cmp('theirNotice', g.out.total, esc(g.partner)+'の支払い通知書の金額') : '')+
+          (hasIn ? cmp('theirInvoice', g['in'].total, esc(g.partner)+'の請求書の金額') : '')+
+          '<h3 class="mg">進み具合</h3>'+
+          (hasOut ? chk('sent','請求書を提出した（4日まで）') : '')+
+          (hasIn ? chk('notice','支払い通知書を提出した（4日まで）') : '')+
+          ((g.out.C.length||g['in'].C.length) ? chk('deposit','預かり金ご精算書をやりとりした') : '')+
+          chk('fixed','金額が一致して確定した（5日まで）')+
+          chk('paid','差額の振込が終わった（月末）')+'</div>';
+      }).join('') : '<div class="card"><div class="alert info">この月の他社間の案件はありません。</div></div>')+
+      '<div id="copybox"></div>';
+    bindBars(viewInter);
+    app.querySelectorAll('[data-ik]').forEach(function(b){ b.onchange = function(){
+      var all = JSON.parse(JSON.stringify(D.settings['inter-'+state.month] || {})); var s = all[b.dataset.ik] = all[b.dataset.ik] || {};
+      s[b.dataset.ikk] = b.checked ? new Date().toISOString().slice(0,10) : '';
+      var o = {}; o['inter-'+state.month] = all; Store.saveSettings(o).then(reload).then(viewInter);
+    }; });
+    app.querySelectorAll('[data-iv]').forEach(function(b){ b.onchange = function(){
+      var all = JSON.parse(JSON.stringify(D.settings['inter-'+state.month] || {})); var s = all[b.dataset.iv] = all[b.dataset.iv] || {};
+      var v = K.num(b.value); s[b.dataset.ivk] = v===null ? '' : v;
+      var o = {}; o['inter-'+state.month] = all; Store.saveSettings(o).then(reload).then(viewInter);
+    }; });
+    app.querySelectorAll('[data-copy]').forEach(function(b){ b.onclick = function(){
+      var p = b.dataset.copy.split('|'), g = list.filter(function(x){ return x.key===p[0]+'|'+p[1]; })[0];
+      var txt = g[p[2]][p[3]].map(function(x){ return [x.date.replace(/-/g,'/'), x.customer, '', x.sales, x.payment].join('\t'); }).join('\n');
+      var box = document.getElementById('copybox');
+      box.innerHTML = '<div class="card"><h2>貼り付け用（'+esc(g.partner)+'・'+p[3]+'）</h2><textarea readonly style="min-height:120px">'+esc(txt)+'</textarea><p class="muted">コピーできない場合は、上の枠を長押しして全選択→コピーしてください。</p></div>';
+      var ta = box.querySelector('textarea'); ta.focus(); ta.select();
+      var done = function(){ toast('コピーしました。スプシの「作業日」の列に値のみ貼り付けしてください'); };
+      try { if (navigator.clipboard) navigator.clipboard.writeText(txt).then(done, function(){ try{ document.execCommand('copy'); done(); }catch(e){} }); else { document.execCommand('copy'); done(); } } catch(e){}
+      box.scrollIntoView();
+    }; });
+  }
+
   // ---------- 案件入力・編集 ----------
   function viewForm(id){
     var c = id ? JSON.parse(JSON.stringify(findCase(id)||{})) : {date:new Date().toISOString().slice(0,10), area:'宮崎', sekou:K.CM, moto:K.CM, staff:(D.settings.cmStaff||[])[0]||'', checklist:{}};
@@ -909,7 +1041,7 @@ var Store = (function(){
     var h = location.hash.replace(/^#\/?/, '');
     var m = h.match(/^(case|edit)-(.+)$/);
     var parts = m ? [m[1], m[2]] : [h];
-    var tab = {'' :'home', home:'home', cases:'cases', case:'cases', new:'new', edit:'new', check:'check', rules:'rules'}[parts[0]] || 'home';
+    var tab = {'' :'home', home:'home', cases:'cases', case:'cases', new:'new', edit:'new', check:'check', inter:'inter', rules:'rules'}[parts[0]] || 'home';
     document.querySelectorAll('nav.tabs a').forEach(function(a){ a.classList.toggle('on', a.dataset.t===tab); });
     window.scrollTo(0,0);
     if (parts[0]==='cases') viewCases();
@@ -917,6 +1049,7 @@ var Store = (function(){
     else if (parts[0]==='new') viewForm(null);
     else if (parts[0]==='edit') viewForm(decodeURIComponent(parts[1]));
     else if (parts[0]==='check') viewCheck();
+    else if (parts[0]==='inter') viewInter();
     else if (parts[0]==='rules') viewRules();
     else viewHome();
   }
