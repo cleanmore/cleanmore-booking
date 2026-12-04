@@ -19,9 +19,9 @@ const calc = (c, rs = rules) => K.calcCase(Object.assign({}, base, c), rs, setti
 let n = 0;
 function test(name, fn) { fn(); n++; console.log('✓ ' + name); }
 
-test('ミツモア：2026/11/30施工は22%、12/1施工は25%', () => {
-  const a = calc({ date: '2026-11-30', media: 'ミツモア', sales: 10000 });
-  const b = calc({ date: '2026-12-01', media: 'ミツモア', sales: 10000 });
+test('ミツモア：2026/10/31施工は22%、11/1施工から25%', () => {
+  const a = calc({ date: '2026-10-31', media: 'ミツモア', sales: 10000 });
+  const b = calc({ date: '2026-11-01', media: 'ミツモア', sales: 10000 });
   assert.strictEqual(a.fee, 2200);
   assert.strictEqual(b.fee, 2500);
 });

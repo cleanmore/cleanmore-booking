@@ -161,8 +161,8 @@ var Keiri = (function(){
 
   // 初期ルール。from = この日の施工分から適用（施工日で判定）
   var DEFAULT_RULES = [
-    {key:'fee.ミツモア', value:0.22, from:'2000-01-01', memo:'ミツモア手数料（2026/11/30施工分まで）'},
-    {key:'fee.ミツモア', value:0.25, from:'2026-12-01', memo:'ミツモア手数料25%（決済手数料込み）2026/12/1施工分から'},
+    {key:'fee.ミツモア', value:0.22, from:'2000-01-01', memo:'ミツモア手数料（2026/10/31施工分まで）'},
+    {key:'fee.ミツモア', value:0.25, from:'2026-11-01', memo:'ミツモア手数料25%（決済手数料込み）2026/11/1施工分から（代表確認 2026/12/4）'},
     {key:'fee.くらしのマーケット', value:0.20, from:'2000-01-01', memo:'くらしのマーケット手数料'},
     {key:'fee.おうちにプロ', value:0.25, from:'2000-01-01', memo:'おうちにプロ手数料（長崎）'},
     {key:'fee.ホームページ', value:0, from:'2000-01-01', memo:'ホームページは手数料なし'},
@@ -748,6 +748,7 @@ var Store = (function(){
     '・不明な数字は推測で入れない。未入力と0円を区別する',
     '',
     '【スタッフ報酬（菅さん）】',
+    '・報酬は月次の報酬シート（報酬明細）の金額に基本合わせる。アプリの自動計算は下書き・照合用（2026/12/4 代表指示）',
     '・アップセル（ドレンホースなど）は100%渡す（自社スタッフに限る）',
     '・交通費は別途あれば都度入力して加算、諸手当（急な依頼対応費など）は発生時だけ入力',
     '・駐車場代はクリーンモア負担（発生時だけ）',
@@ -804,6 +805,18 @@ var Store = (function(){
         keys.map(function(k){ var g=obj[k]; return '<tr><td>'+esc(k)+'</td><td>'+g.count+'</td><td>'+yen(g.sales)+'</td><td>'+yen(g.cmIncome)+'</td><td>'+yen(g.reward)+'</td><td'+(g.profit<0?' style="color:var(--bad)"':'')+'>'+yen(g.profit)+'</td></tr>'; }).join('')+'</table></div>';
     }
 
+    // 菅さんの報酬は「月次の報酬シート」の金額に合わせる（入力されていれば、それで利益を計算）
+    var showSuga = state.biz!==K.ARIGATOU;
+    var sugaKey = 'sugaReward-'+state.month, sugaSheet = K.num(D.settings[sugaKey]);
+    var sugaAuto = Math.round(t.rows.reduce(function(a,x){ return a + (K.isCmStaff(x.c.staff, D.settings) ? (x.r.reward||0) : 0); }, 0));
+    if (showSuga && sugaSheet!==null){
+      t.profit = t.profit + sugaAuto - sugaSheet; t.reward = t.reward - sugaAuto + sugaSheet;
+      if (sugaSheet!==sugaAuto) alerts.push('<div class="alert info">菅さんの報酬：月次シート '+yen(sugaSheet)+'（アプリの自動計算 '+yen(sugaAuto)+'、差 '+yen(sugaSheet-sugaAuto)+'）。利益は月次シートの金額で計算しています。</div>');
+    }
+    var sugaCard = showSuga ? '<div class="card"><h2>菅さんの報酬（'+monthLabel(state.month)+'施工分）</h2>'+
+      '<p class="muted">月次の報酬シート（報酬明細）の「基本報酬」の金額に合わせます。入れるまでは、アプリの自動計算（'+yen(sugaAuto)+'）で集計します。</p>'+
+      '<label class="f"><span>月次シートの報酬額</span><input type="text" inputmode="numeric" id="sugaIn" value="'+(sugaSheet===null?'':sugaSheet)+'" placeholder="未入力"></label>'+
+      '<div class="actions"><button id="sugaSave">保存</button></div></div>' : '';
     app.innerHTML = monthBar() + filterBar() +
       '<div class="kpis">'+
         kpi('施工件数', t.count+'件')+
@@ -818,7 +831,7 @@ var Store = (function(){
       '<p class="muted">※「売上」はお客様のお支払い総額、「実入り」は手数料と他社の取り分を引いた後、「利益」は実入りから報酬と経費を引いた額です。入金額とは別です。</p>'+
       (alerts.length ? '<div class="card"><h2>確認が必要なこと</h2>'+alerts.join('')+'</div>' : '<div class="card"><div class="alert info">この月の確認事項はありません。</div></div>')+
       '<div class="card"><h2>内訳</h2>'+table(t.byMedia,'媒体別')+table(t.byStore,'店舗別（相手先）')+(t.count?'':'<p class="muted">この月の案件はまだありません。</p>')+'</div>'+
-      monthlyCard();
+      sugaCard + monthlyCard();
     bindBars(viewHome);
     app.querySelectorAll('[data-mk]').forEach(function(b){ b.onchange = function(){
       var key = 'monthly-'+state.month, cur = Object.assign({}, D.settings[key]||{});
@@ -826,6 +839,9 @@ var Store = (function(){
       var o = {}; o[key] = cur;
       Store.saveSettings(o).then(reload).then(viewHome);
     }; });
+    var sg = document.getElementById('sugaSave');
+    if (sg) sg.onclick = function(){ var v = K.num(document.getElementById('sugaIn').value); var o = {}; o[sugaKey] = v===null ? '' : v;
+      Store.saveSettings(o).then(reload).then(function(){ toast('報酬額を保存しました'); viewHome(); }); };
     var mm = document.getElementById('savemmemo');
     if (mm) mm.onclick = function(){ var o = {}; o['mmemo-'+state.month] = document.getElementById('mmemo').value;
       Store.saveSettings(o).then(reload).then(function(){ toast('メモを保存しました'); viewHome(); }); };
