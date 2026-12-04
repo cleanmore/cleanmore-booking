@@ -1,0 +1,152 @@
+// 計算ロジックのテスト（架空データ）。実行：node keiri/tests/calc.test.js
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const assert = require('assert');
+
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const code = html.match(/<script id="calc-js">([\s\S]*?)<\/script>/)[1];
+const ctx = { module: {} };
+vm.runInNewContext(code, ctx);
+const K = ctx.module.exports;
+
+const rules = K.DEFAULT_RULES.map((r, i) => Object.assign({ id: 'r' + i, createdAt: '2026-01-01' }, r));
+const settings = { cmStaff: ['菅 良太'] };
+const CM = 'クリーンモア';
+const base = { area: '九州', sekou: CM, moto: CM, staff: '菅　良太', transport: 0, parking: 0, allowance: 0 };
+const calc = (c, rs = rules) => K.calcCase(Object.assign({}, base, c), rs, settings);
+
+let n = 0;
+function test(name, fn) { fn(); n++; console.log('✓ ' + name); }
+
+test('ミツモア：2026/11/30施工は22%、12/1施工は25%', () => {
+  const a = calc({ date: '2026-11-30', media: 'ミツモア', sales: 10000 });
+  const b = calc({ date: '2026-12-01', media: 'ミツモア', sales: 10000 });
+  assert.strictEqual(a.fee, 2200);
+  assert.strictEqual(b.fee, 2500);
+});
+
+test('くらしのマーケット20%、ホームページ0%、ユアマイスターは引かない', () => {
+  assert.strictEqual(calc({ date: '2026-12-01', media: 'くらしのマーケット', sales: 10000 }).fee, 2000);
+  assert.strictEqual(calc({ date: '2026-12-01', media: 'ホームページ', sales: 10000 }).fee, 0);
+  assert.strictEqual(calc({ date: '2026-12-01', media: 'ユアマイスター', sales: 6837 }).fee, 0);
+});
+
+test('報酬：スプレッドシート10月分と一致（16,000円・チェック2つ → 6,160円）', () => {
+  const r = calc({ date: '2026-10-24', media: 'ユアマイスター', moto: 'エアコンクリーニングさわやか', sales: 16000, chkLine: true, chkInsta: true });
+  assert.strictEqual(Math.round(r.reward), 6160);
+});
+
+test('報酬：スプレッドシート9月分と一致（3件合計 15,263円）', () => {
+  const s = K.summarize([
+    Object.assign({}, base, { id: 'a', date: '2026-09-04', customer: '架空A', media: 'おうちにプロ', moto: 'エアコンクリーニングさわやか', sales: 11500, chkLine: true, chkInsta: true }),
+    Object.assign({}, base, { id: 'b', date: '2026-09-04', customer: '架空B', media: 'おうちにプロ', moto: 'エアコンクリーニングさわやか', sales: 11000, chkLine: true, chkInsta: true }),
+    Object.assign({}, base, { id: 'c', date: '2026-09-11', customer: '架空C', media: 'ユアマイスター', moto: 'エアコンクリーニングさわやか', sales: 16000, chkReview: true, chkLine: true, chkInsta: true }),
+  ], rules.concat([{ id: 'x', key: 'fee.おうちにプロ', value: 0, from: '2000-01-01' }]), settings, { month: '2026-09' });
+  assert.strictEqual(s.reward, 15263);
+});
+
+test('報酬：3つ達成で売上の41.25%、0個で33%', () => {
+  assert.strictEqual(calc({ date: '2026-12-01', media: 'くらしのマーケット', sales: 10000, chkReview: true, chkLine: true, chkInsta: true }).reward, 4125);
+  assert.strictEqual(Math.round(calc({ date: '2026-12-01', media: 'くらしのマーケット', sales: 10000 }).reward), 3300);
+});
+
+test('報酬：ホームページ案件は60%、アップセルは100%', () => {
+  assert.strictEqual(calc({ date: '2026-12-01', media: 'ホームページ', sales: 33800 }).reward, 20280);
+  // 25,000円のうちアップセル4,000円・LINEのみ → 21,000×55%×65% + 4,000
+  const r = calc({ date: '2026-12-01', media: 'ミツモア', sales: 25000, upsell: 4000, chkLine: true });
+  assert.strictEqual(Math.round(r.reward), Math.round(21000 * 0.55 * 0.65 + 4000));
+});
+
+test('報酬：スプレッドシートの金額を入れたらそちらを優先し、差を警告', () => {
+  const r = calc({ date: '2026-12-01', media: 'ホームページ', sales: 10000, rewardOverride: 5000 });
+  assert.strictEqual(r.reward, 5000);
+  assert.ok(r.warnings.some(w => w.msg.includes('スプレッドシート')));
+});
+
+test('他社間：クリーンモア施工・他社案件元は60%を受け取る（手数料差引後）', () => {
+  const r = calc({ date: '2026-11-15', media: 'くらしのマーケット', moto: '笑がお吉日', sales: 10000 });
+  assert.strictEqual(r.type, 'cm-sekou');
+  assert.strictEqual(r.cmIncome, 4800); // (10000-2000)×60%
+});
+
+test('他社間：クリーンモア案件元・他社施工は施工元へ60%を払い、手数料はクリーンモア負担', () => {
+  const r = calc({ date: '2026-12-05', media: 'ミツモア', sekou: 'タスカル', staff: '他社スタッフ', sales: 10000 });
+  assert.strictEqual(r.type, 'cm-moto');
+  assert.strictEqual(r.fee, 2500);
+  assert.strictEqual(r.partnerAmt, 4500); // (10000-2500)×60%
+  assert.strictEqual(r.cmIncome, 3000);
+  assert.strictEqual(r.reward, 0); // 他社スタッフには報酬を払わない
+});
+
+test('他社間：ユアマイスターは50%ずつ', () => {
+  const r = calc({ date: '2026-11-20', media: 'ユアマイスター', moto: '笑がお吉日', sales: 6837 });
+  assert.strictEqual(r.cmIncome, 3419);
+});
+
+test('ACY：クリーンモア施工のACY案件は手数料を引かずに60%', () => {
+  const r = calc({ date: '2026-12-02', media: 'ミツモア', moto: 'ACY', sales: 10000 });
+  assert.strictEqual(r.cmIncome, 6000);
+});
+
+test('ACY：クリーンモア案件元・ACY施工でもクリーンモア60%・ACY40%', () => {
+  const r = calc({ date: '2026-12-02', media: 'ミツモア', sekou: 'ACY', staff: 'ACYスタッフ', sales: 10000 });
+  assert.strictEqual(r.partnerAmt, 3000); // (10000-2500)×40%
+  assert.strictEqual(r.cmIncome, 4500);
+});
+
+test('利益がマイナスの案件は警告', () => {
+  const r = calc({ date: '2026-12-02', media: 'ミツモア', moto: 'ACY', sales: 10000, chkReview: true, chkLine: true, chkInsta: true, parking: 2000 });
+  assert.strictEqual(r.profit, 6000 - 4125 - 2000);
+  assert.strictEqual(r.warnings[0].lv, 'bad');
+});
+
+test('未入力と0円を区別する', () => {
+  const blank = calc({ date: '2026-12-03', media: 'ミツモア', sales: '' });
+  const zero = calc({ date: '2026-12-03', media: 'ホームページ', sales: 0 });
+  assert.strictEqual(blank.sales, null);
+  assert.ok(blank.profit == null); // 計算しない
+  assert.ok(blank.warnings.some(w => w.msg.includes('未入力')));
+  assert.strictEqual(zero.sales, 0);
+  assert.strictEqual(zero.profit, 0);
+});
+
+test('手数料率が登録されていない媒体は推測せず「計算不可」', () => {
+  const r = calc({ date: '2026-12-03', media: 'おうちにプロ', sales: 10000 });
+  assert.strictEqual(r.cmIncome, null);
+  assert.ok(r.warnings.some(w => w.msg.includes('未登録')));
+});
+
+test('ルールを追加しても、開始日より前の月の計算は変わらない', () => {
+  const c = { date: '2026-11-10', media: 'くらしのマーケット', sales: 10000 };
+  const before = calc(c).fee;
+  const newRules = rules.concat([{ id: 'n', key: 'fee.くらしのマーケット', value: 0.3, from: '2027-01-01', createdAt: '2026-12-04' }]);
+  assert.strictEqual(calc(c, newRules).fee, before);
+  assert.strictEqual(calc({ date: '2027-01-05', media: 'くらしのマーケット', sales: 10000 }, newRules).fee, 3000);
+});
+
+test('二重計上の疑い（同じ日・お客様・金額）を警告', () => {
+  const c = Object.assign({}, base, { date: '2026-12-01', customer: '重複テスト', media: 'ホームページ', sales: 5000 });
+  const s = K.summarize([Object.assign({ id: '1' }, c), Object.assign({ id: '2' }, c)], rules, settings, { month: '2026-12' });
+  assert.ok(s.rows.every(x => x.r.warnings.some(w => w.msg.includes('二重計上'))));
+});
+
+test('月次集計：店舗・媒体の絞り込み', () => {
+  const cs = [
+    Object.assign({}, base, { id: '1', date: '2026-12-01', customer: 'あ', media: 'ホームページ', sales: 1000 }),
+    Object.assign({}, base, { id: '2', date: '2026-12-02', customer: 'い', media: 'くらしのマーケット', sales: 2000 }),
+    Object.assign({}, base, { id: '3', date: '2026-12-02', customer: 'う', media: 'ミツモア', sekou: 'ACY', staff: 'x', sales: 4000 }),
+    Object.assign({}, base, { id: '4', date: '2026-11-30', customer: 'え', media: 'ホームページ', sales: 8000 }),
+  ];
+  assert.strictEqual(K.summarize(cs, rules, settings, { month: '2026-12' }).sales, 7000);
+  assert.strictEqual(K.summarize(cs, rules, settings, { month: '2026-12', media: 'ホームページ' }).sales, 1000);
+  assert.strictEqual(K.summarize(cs, rules, settings, { month: '2026-12', store: 'ACY' }).sales, 4000);
+});
+
+test('受け取った人：現金はスタッフ、九州のくらしのマーケットは菅さんの口座', () => {
+  assert.strictEqual(K.receiver(Object.assign({}, base, { payment: '現金', media: 'ミツモア' }), settings), 'スタッフ（現金）');
+  assert.strictEqual(K.receiver(Object.assign({}, base, { payment: 'クレジットカード', media: 'くらしのマーケット' }), settings), 'スタッフ口座');
+  assert.strictEqual(K.receiver(Object.assign({}, base, { payment: 'クレジットカード', media: 'ミツモア' }), settings), 'クリーンモア');
+});
+
+console.log('\nすべて成功：' + n + '件');
