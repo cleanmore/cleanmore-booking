@@ -29,7 +29,7 @@ var HIST_COLS = [['日時','at'],['操作した人','user'],['内容','type'],['
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('index')
     .setTitle('クリーンモア経理管理スペース')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
 

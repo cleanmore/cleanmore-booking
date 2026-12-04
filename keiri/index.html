@@ -2,10 +2,10 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>クリーンモア経理管理スペース</title>
 <style>
-:root{
+:root{color-scheme:light;
   --bg:#f4f6f8; --card:#fff; --ink:#1d2733; --sub:#5d6b7a; --line:#dde3ea;
   --main:#0f766e; --main-soft:#e6f4f2; --warn:#b45309; --warn-soft:#fef3c7;
   --bad:#b91c1c; --bad-soft:#fee2e2; --ok:#15803d; --ok-soft:#dcfce7;
@@ -86,6 +86,8 @@ th{font-size:12px;color:var(--sub);font-weight:600}
 .sched li.now{font-weight:700;color:var(--main)}
 .actions{display:flex;gap:8px;flex-wrap:wrap}
 .hidden{display:none!important}
+.modal{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:30;padding:16px}
+.modal .box{background:#fff;border-radius:14px;padding:18px;max-width:420px;width:100%;white-space:pre-line}
 .toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#1f2937;color:#fff;padding:10px 16px;border-radius:10px;z-index:20;font-size:14px}
 .rule{padding:10px 0;border-bottom:1px solid var(--line)}
 .rule .k{font-weight:700}
@@ -101,11 +103,11 @@ details summary{cursor:pointer;min-height:36px;padding:6px 0}
 </header>
 <main id="app"><div class="card">読み込み中…</div></main>
 <nav class="tabs">
-  <a href="#/" data-t="home"><span class="ic">📊</span>月次集計</a>
-  <a href="#/cases" data-t="cases"><span class="ic">📋</span>案件一覧</a>
-  <a href="#/new" data-t="new"><span class="ic">➕</span>案件入力</a>
-  <a href="#/check" data-t="check"><span class="ic">✅</span>チェック</a>
-  <a href="#/rules" data-t="rules"><span class="ic">⚙️</span>経理ルール</a>
+  <a href="#home" data-t="home"><span class="ic">📊</span>月次集計</a>
+  <a href="#cases" data-t="cases"><span class="ic">📋</span>案件一覧</a>
+  <a href="#new" data-t="new"><span class="ic">➕</span>案件入力</a>
+  <a href="#check" data-t="check"><span class="ic">✅</span>チェック</a>
+  <a href="#rules" data-t="rules"><span class="ic">⚙️</span>経理ルール</a>
 </nav>
 
 <!-- ===== 計算ロジック（画面とは独立。テストでも同じものを使います） ===== -->
@@ -431,8 +433,9 @@ var Store = (function(){
     var rules = Keiri.DEFAULT_RULES.map(function(r, i){ var x = JSON.parse(JSON.stringify(r)); x.id='r'+(i+1); x.createdAt=now; return x; });
     return {cases:cases, rules:rules, history:[], settings:{cmStaff:['菅 良太']}};
   }
-  function lsLoad(){ try{ var d = JSON.parse(localStorage.getItem(LS)); if (d && d.cases) return d; }catch(e){} var d2 = demoData(); lsSave(d2); return d2; }
-  function lsSave(d){ localStorage.setItem(LS, JSON.stringify(d)); }
+  var mem = null; // 端末に保存できないときは、画面を開いている間だけ覚えておく
+  function lsLoad(){ if (mem) return mem; try{ var d = JSON.parse(localStorage.getItem(LS)); if (d && d.cases) return (mem = d); }catch(e){} mem = demoData(); lsSave(mem); return mem; }
+  function lsSave(d){ mem = d; try{ localStorage.setItem(LS, JSON.stringify(d)); }catch(e){} }
   function logLocal(d, type, id, summary, before, after){
     d.history.unshift({at:new Date().toISOString(), user:'この端末', type:type, id:id, summary:summary,
       before: before?JSON.stringify(before):'', after: after?JSON.stringify(after):''});
@@ -471,7 +474,7 @@ var Store = (function(){
       if (onGas) return gasCall('apiSaveSettings', s);
       var d = lsLoad(); logLocal(d, '設定変更', 'settings', JSON.stringify(s), d.settings, s); d.settings = s; lsSave(d); return Promise.resolve(s);
     },
-    resetDemo: function(){ localStorage.removeItem(LS); }
+    resetDemo: function(){ mem = null; try{ localStorage.removeItem(LS); }catch(e){} }
   };
 })();
 </script>
@@ -488,6 +491,17 @@ var Store = (function(){
   function esc(s){ return String(s===undefined||s===null?'':s).replace(/[&<>"']/g, function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]; }); }
   function monthLabel(m){ return m.slice(0,4)+'年'+Number(m.slice(5))+'月'; }
   function shiftMonth(m, k){ var y=+m.slice(0,4), mo=+m.slice(5)-1+k; y += Math.floor(mo/12); mo = ((mo%12)+12)%12; return y+'-'+String(mo+1).padStart(2,'0'); }
+  // 確認ダイアログ（ブラウザの confirm が使えない画面でも動くように自前で表示）
+  function ask(msg){
+    return new Promise(function(res){
+      var w = document.createElement('div');
+      w.className = 'modal';
+      w.innerHTML = '<div class="box" role="dialog" aria-modal="true"><p></p><div class="actions"><button class="primary" data-a="1">はい</button><button data-a="0">やめる</button></div></div>';
+      w.querySelector('p').textContent = msg;
+      w.querySelectorAll('button').forEach(function(b){ b.onclick = function(){ w.remove(); res(b.dataset.a==='1'); }; });
+      document.body.appendChild(w); w.querySelector('button').focus();
+    });
+  }
   function toast(msg){ var t=document.createElement('div'); t.className='toast'; t.textContent=msg; document.body.appendChild(t); setTimeout(function(){ t.remove(); }, 2200); }
   function opts(list, cur, blank){ return (blank!==undefined?'<option value="">'+esc(blank)+'</option>':'')+list.map(function(v){ return '<option'+(v===cur?' selected':'')+'>'+esc(v)+'</option>'; }).join(''); }
   function datalist(id, list){ return '<datalist id="'+id+'">'+list.map(function(v){ return '<option value="'+esc(v)+'">'; }).join('')+'</datalist>'; }
@@ -524,16 +538,16 @@ var Store = (function(){
     var t = summary();
     var today = new Date().getDate();
     var alerts = [];
-    if (t.negative.length) alerts.push('<div class="alert bad">⚠️ 利益がマイナスの案件が <b>'+t.negative.length+'件</b> あります。'+t.negative.map(function(c){ return ' <a href="#/case/'+esc(c.id)+'">'+esc(c.customer||'(名前なし)')+'</a>'; }).join('、')+'</div>');
+    if (t.negative.length) alerts.push('<div class="alert bad">⚠️ 利益がマイナスの案件が <b>'+t.negative.length+'件</b> あります。'+t.negative.map(function(c){ return ' <a href="#case-'+esc(c.id)+'">'+esc(c.customer||'(名前なし)')+'</a>'; }).join('、')+'</div>');
     if (t.missingSales) alerts.push('<div class="alert warn">売上が未入力の案件が <b>'+t.missingSales+'件</b> あります（集計に入れていません）。</div>');
     if (t.uncalc) alerts.push('<div class="alert warn">手数料率などが未登録で計算できない案件が <b>'+t.uncalc+'件</b> あります。</div>');
-    if (t.incomplete) alerts.push('<div class="alert info">チェックリストが終わっていない案件が <b>'+t.incomplete+'件</b> あります。 <a href="#/check">チェックへ</a></div>');
+    if (t.incomplete) alerts.push('<div class="alert info">チェックリストが終わっていない案件が <b>'+t.incomplete+'件</b> あります。 <a href="#check">チェックへ</a></div>');
     var unsettled = t.rows.filter(function(x){ var rc = K.receiver(x.c, D.settings); return (rc==='スタッフ（現金）'||rc==='スタッフ口座') && x.c.settle!=='精算済'; });
     if (unsettled.length) alerts.push('<div class="alert warn">スタッフが受け取った売上で未精算が <b>'+unsettled.length+'件・'+yen(unsettled.reduce(function(s,x){ return s+(x.r.sales||0); },0))+'</b> あります（月末にまとめて精算）。</div>');
     var unpaid = t.rows.filter(function(x){ return x.c.deposit!=='確認済' && K.receiver(x.c, D.settings)!=='スタッフ（現金）'; });
     if (unpaid.length) alerts.push('<div class="alert info">入金確認がまだの案件：<b>'+unpaid.length+'件</b></div>');
     var pend = D.rules.filter(function(r){ return r.pending && !r.deleted; });
-    if (pend.length) alerts.push('<div class="alert warn">代表の確認待ちのルールが <b>'+pend.length+'件</b> あります。 <a href="#/rules">ルールを見る</a></div>');
+    if (pend.length) alerts.push('<div class="alert warn">代表の確認待ちのルールが <b>'+pend.length+'件</b> あります。 <a href="#rules">ルールを見る</a></div>');
 
     function table(obj, title){
       var keys = Object.keys(obj).sort(function(a,b){ return obj[b].sales-obj[a].sales; });
@@ -571,7 +585,7 @@ var Store = (function(){
     if (r.type==='cm-moto') badges.push('<span class="badge">他社施工：'+esc(r.partner)+'</span>');
     if (r.type==='cm-sekou') badges.push('<span class="badge">案件元：'+esc(r.partner)+'</span>');
     badges.push('<span class="badge '+(cl.complete?'ok':'')+'">チェック '+cl.done+'/'+cl.total+'</span>');
-    return '<a class="case" href="#/case/'+esc(c.id)+'"><div class="t"><span>'+esc((c.date||'').slice(5).replace('-','/'))+'　'+esc(c.customer||'(名前なし)')+'</span>'+
+    return '<a class="case" href="#case-'+esc(c.id)+'"><div class="t"><span>'+esc((c.date||'').slice(5).replace('-','/'))+'　'+esc(c.customer||'(名前なし)')+'</span>'+
       '<span class="n">'+yen(r.sales)+'</span></div>'+
       '<div class="s">'+esc(c.media||'媒体未選択')+'・'+esc(c.payment||'')+'・'+esc(c.staff||'')+'　利益 <b class="n" style="color:'+(r.profit<0?'var(--bad)':'inherit')+'">'+(r.profit===null?'計算不可':yen(r.profit))+'</b></div>'+
       badges.join('')+'</a>';
@@ -580,7 +594,7 @@ var Store = (function(){
     var t = summary();
     var rows = t.rows.slice().sort(function(a,b){ return (a.c.date||'').localeCompare(b.c.date||''); });
     app.innerHTML = monthBar()+filterBar()+
-      '<div class="actions" style="margin-bottom:10px"><a class="btn" href="#/new" style="text-decoration:none">＋ 案件を追加</a></div>'+
+      '<div class="actions" style="margin-bottom:10px"><a class="btn" href="#new" style="text-decoration:none">＋ 案件を追加</a></div>'+
       (rows.length ? rows.map(caseCard).join('') : '<div class="card muted">この月の案件はありません。</div>');
     bindBars(viewCases);
   }
@@ -598,7 +612,7 @@ var Store = (function(){
       '<div class="muted">お金を受け取った人：<b>'+esc(rec)+'</b>'+(rec.indexOf('スタッフ')===0?'　精算：<b>'+esc(c.settle||'未精算')+'</b>':'')+'　入金確認：<b>'+esc(c.deposit||'未確認')+'</b></div>'+
       (c.memo?'<p>'+esc(c.memo)+'</p>':'')+
       r.warnings.map(function(w){ return '<div class="alert '+(w.lv==='bad'?'bad':'warn')+'">'+esc(w.msg)+'</div>'; }).join('')+
-      '<div class="actions"><a class="btn" href="#/edit/'+esc(c.id)+'" style="text-decoration:none">✏️ 編集する</a></div></div>'+
+      '<div class="actions"><a class="btn" href="#edit-'+esc(c.id)+'" style="text-decoration:none">✏️ 編集する</a></div></div>'+
       '<div class="card calc"><h2>計算の内訳（根拠）</h2>'+
         (r.steps.length ? r.steps.map(function(s){ return '<div class="ln"><span>'+(s.strong?'<b>'+esc(s.l)+'</b>':esc(s.l))+'</span><b style="'+(s.v<0&&s.strong?'color:var(--bad)':'')+'">'+yen(s.v)+'</b></div>'+(s.why?'<div class="why">'+esc(s.why)+'</div>':''); }).join('') : '<p class="muted">売上が未入力のため計算していません。</p>')+
         (r.expMissing && r.expMissing.length ? '<p class="muted">未入力：'+r.expMissing.join('・')+'（0円として計算。発生していなければ0を入力してください）</p>':'')+
@@ -632,7 +646,7 @@ var Store = (function(){
     app.innerHTML = monthBar()+filterBar()+
       '<p class="muted">未完了の案件：'+rows.length+'件 ／ 全'+t.count+'件。チェックするとすぐ保存されます。</p>'+
       (rows.length ? rows.map(function(x){
-        return '<div class="card"><h2><a href="#/case/'+esc(x.c.id)+'">'+esc(x.c.date)+'　'+esc(x.c.customer||'')+'</a>　<span class="muted">'+yen(x.r.sales)+'・'+x.cl.done+'/'+x.cl.total+'</span></h2>'+
+        return '<div class="card"><h2><a href="#case-'+esc(x.c.id)+'">'+esc(x.c.date)+'　'+esc(x.c.customer||'')+'</a>　<span class="muted">'+yen(x.r.sales)+'・'+x.cl.done+'/'+x.cl.total+'</span></h2>'+
           '<div class="progress"><i style="width:'+(x.cl.done/x.cl.total*100)+'%"></i></div>'+
           '<details><summary>残り '+(x.cl.total-x.cl.done)+' 項目を開く</summary>'+x.cl.items.map(function(it){ return checklistRow(x.c, it); }).join('')+'</details></div>';
       }).join('') : '<div class="card"><div class="alert info">この月のチェックはすべて完了しています。</div></div>');
@@ -690,8 +704,8 @@ var Store = (function(){
     });
     document.getElementById('cancel').onclick = function(){ history.back(); };
     if (id) document.getElementById('del').onclick = function(){
-      if (!confirm('この案件を削除しますか？（変更履歴には残ります）')) return;
-      c.deleted = true; save(c).then(function(){ toast('削除しました'); location.hash = '#/cases'; });
+      ask('この案件を削除しますか？（変更履歴には残ります）').then(function(ok){ if (!ok) return;
+      c.deleted = true; save(c).then(function(){ toast('削除しました'); location.hash = '#cases'; }); });
     };
     f.onsubmit = function(e){
       e.preventDefault();
@@ -712,7 +726,7 @@ var Store = (function(){
       save(c).then(function(){
         toast(r.profit!==null && r.profit<0 ? '保存しました（利益がマイナスです）' : '保存しました');
         state.month = c.date.slice(0,7);
-        location.hash = '#/case/'+c.id;
+        location.hash = '#case-'+c.id;
       });
     };
   }
@@ -754,31 +768,32 @@ var Store = (function(){
       if (isNaN(n) || n<0){ toast('値を確認してください'); return; }
       var value = key==='split.feeDeduct' ? (n?1:0) : n/100;
       var label = K.ruleLabel(key)+'：'+(key==='split.feeDeduct'?(value?'引く':'引かない'):K.pct(value,2))+'（'+rf.from.value+' 施工分から）';
-      if (!confirm(label+'\n\nこのルールを追加しますか？　開始日より前の案件の計算は変わりません。')) return;
-      Store.saveRule({id:'r'+Date.now().toString(36), key:key, value:value, from:rf.from.value, memo:rf.memo.value.trim()}).then(reload).then(function(){ toast('ルールを追加しました'); viewRules(); });
+      ask(label+'\n\nこのルールを追加しますか？　開始日より前の案件の計算は変わりません。').then(function(ok){ if (!ok) return;
+      Store.saveRule({id:'r'+Date.now().toString(36), key:key, value:value, from:rf.from.value, memo:rf.memo.value.trim()}).then(reload).then(function(){ toast('ルールを追加しました'); viewRules(); }); });
     };
     app.querySelectorAll('[data-ok]').forEach(function(b){ b.onclick = function(){
       var r = JSON.parse(JSON.stringify(D.rules.filter(function(x){ return x.id===b.dataset.ok; })[0]));
-      if (!confirm('「'+K.ruleLabel(r.key)+'」を代表確認済みにしますか？')) return;
+      ask('「'+K.ruleLabel(r.key)+'」を代表確認済みにしますか？').then(function(ok){ if (!ok) return;
       r.pending = false; r.memo = (r.memo||'').replace(/（要確認[^）]*）/g,'')+'（代表確認済み '+new Date().toLocaleDateString('ja-JP')+'）';
-      Store.saveRule(r).then(reload).then(viewRules);
+      Store.saveRule(r).then(reload).then(viewRules); });
     }; });
     document.getElementById('savestaff').onclick = function(){
       var s = Object.assign({}, D.settings, {cmStaff: document.getElementById('staffs').value.split(/[,、]/).map(function(x){ return x.trim(); }).filter(Boolean)});
       Store.saveSettings(s).then(reload).then(function(){ toast('保存しました'); viewRules(); });
     };
     var rs = document.getElementById('reset');
-    if (rs) rs.onclick = function(){ if (confirm('この端末のお試しデータを消して、架空データに戻しますか？')){ Store.resetDemo(); reload().then(viewRules); } };
+    if (rs) rs.onclick = function(){ ask('この端末のお試しデータを消して、架空データに戻しますか？').then(function(ok){ if (ok){ Store.resetDemo(); reload().then(viewRules); } }); };
   }
 
   // ---------- 共通 ----------
-  function save(c){ return Store.saveCase(c).then(reload).catch(function(e){ alert('保存できませんでした：'+e); }); }
+  function save(c){ return Store.saveCase(c).then(reload).catch(function(e){ toast('保存できませんでした：'+e); }); }
   function reload(){ return Store.load().then(function(d){ D = d; D.settings = D.settings || {cmStaff:['菅 良太']}; D.history = D.history || []; }); }
 
   function route(){
     var h = location.hash.replace(/^#\/?/, '');
-    var parts = h.split('/');
-    var tab = {'' :'home', cases:'cases', case:'cases', new:'new', edit:'new', check:'check', rules:'rules'}[parts[0]] || 'home';
+    var m = h.match(/^(case|edit)-(.+)$/);
+    var parts = m ? [m[1], m[2]] : [h];
+    var tab = {'' :'home', home:'home', cases:'cases', case:'cases', new:'new', edit:'new', check:'check', rules:'rules'}[parts[0]] || 'home';
     document.querySelectorAll('nav.tabs a').forEach(function(a){ a.classList.toggle('on', a.dataset.t===tab); });
     window.scrollTo(0,0);
     if (parts[0]==='cases') viewCases();
