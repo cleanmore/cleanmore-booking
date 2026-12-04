@@ -411,7 +411,7 @@ if (typeof module!=='undefined') module.exports = Keiri;
 <script>
 var Store = (function(){
   var onGas = typeof google!=='undefined' && google.script && google.script.run;
-  var LS = 'cleanmore-keiri-demo-v3';
+  var LS = 'cleanmore-keiri-demo-v4';
 
   function gasCall(fn, arg){
     return new Promise(function(res, rej){
@@ -488,7 +488,9 @@ var Store = (function(){
     },
     saveSettings: function(s){
       if (onGas) return gasCall('apiSaveSettings', s);
-      var d = lsLoad(); logLocal(d, '設定変更', 'settings', JSON.stringify(s), d.settings, s); d.settings = s; lsSave(d); return Promise.resolve(s);
+      var d = lsLoad(); var before = {}; Object.keys(s).forEach(function(k){ before[k] = d.settings[k]; });
+      logLocal(d, '設定変更', Object.keys(s).join(','), Object.keys(s).map(function(k){ return k.indexOf('monthly-')===0 ? '月次チェック '+k.slice(8) : k; }).join('、'), before, s);
+      d.settings = Object.assign({}, d.settings, s); lsSave(d); return Promise.resolve(d.settings);
     },
     resetDemo: function(){ mem = null; try{ localStorage.removeItem(LS); }catch(e){} }
   };
@@ -542,14 +544,49 @@ var Store = (function(){
   }
   function summary(){ return K.summarize(D.cases, D.rules, D.settings, {month:state.month, biz:state.biz, store:state.store, media:state.media, area:state.area}); }
 
-  // 毎月のスケジュール（今日の日付で「今」の行を強調）
-  var SCHEDULE = [
-    {from:1, to:4, t:'前月売上の確認／他社間請求書の作成・送付'},
-    {from:1, to:5, t:'他社間請求の照合（請求漏れ・金額相違の確認）'},
-    {from:1, to:10, t:'スタッフ報酬計算・報酬明細書作成・経費と手数料の確認'},
-    {from:12, to:15, t:'報酬承認・振込／支払い確認'},
-    {from:25, to:31, t:'月末：現金預かり分の精算（月1回・請求書）／売上・利益集計／未入金・未精算の確認／翌月への引き継ぎ'}
+  // 月次チェックリスト（その月にやる作業。対象はおもに前月分）。due＝期限の日
+  var MONTHLY = [
+    {k:'sales',    due:4,  t:'前月売上の確認（未入力・金額修正・二重計上がないか）'},
+    {k:'inv-make', due:4,  t:'他社間請求データの作成・提出（4日提出。遅れると全社の支払いに影響）'},
+    {k:'inv-fix',  due:5,  t:'他社間請求の相互確定（自社の請求書と相手の支払い通知書が完全一致か照合、請求漏れ確認）'},
+    {k:'reward',   due:10, t:'菅さんの報酬・交通費・駐車場代・諸手当の確定、報酬明細書の作成、経費・手数料の確認'},
+    {k:'approve',  due:12, t:'代表の承認'},
+    {k:'allow',    due:15, t:'諸手当などの振込・支払い確認'},
+    {k:'cash',     due:28, t:'前月分の現金預かり精算（28日頃に菅さんへ金額を連絡し、現金精算書を発行、振込を確認）'},
+    {k:'payout',   due:31, t:'他社間請求・メイン報酬の振込（月末締め・翌月末払い）'},
+    {k:'close',    due:31, t:'月末締め：売上・利益の集計、未入金・未精算の確認、翌月への引き継ぎ'}
   ];
+  var DEFAULT_MEMO = [
+    '【売上登録のルール】',
+    '・売上はお客様のお支払い総額（税込）で登録。ユアマイスターだけ手数料引き後の実入り額（長崎のユアマイスターは業務委託料なのでそのまま）',
+    '・金額変更（当日の追加オプション・減額）は備考に理由を書く',
+    '・お客様名がシステムに出ていなければ、担当スタッフにメンションして登録を依頼',
+    '・各媒体（くらしのマーケット・ミツモア・ユアマイスター・おうちにプロ）で「作業完了（お会計）」を確定',
+    '・売上管理表への転記は「特殊貼り付け＞値のみ貼り付け」（数式崩れ防止）',
+    '・不明な数字は推測で入れない。未入力と0円を区別する',
+    '',
+    '【スタッフ報酬（菅さん）】',
+    '・アップセル（ドレンホースなど）は100%渡す（自社スタッフに限る）',
+    '・交通費は別途あれば都度入力して加算、諸手当（急な依頼対応費など）は発生時だけ入力',
+    '・駐車場代はクリーンモア負担（発生時だけ）',
+    '',
+    '【現金預かりの精算】',
+    '・菅さんが持っている現金は、毎月28日を目処に振り込んでもらう',
+    '・28日頃に前月分の金額を伝えて、現金精算書を発行する',
+    '',
+    '【他社間請求】',
+    '・施工元6割・案件元4割で確定（ユアマイスターだけ5:5）。手数料は案件元が払う',
+    '・請求書スプシの書式・計算はそのまま使う',
+    '・4日提出、5日内容確定。相手の支払い通知書と自社の請求書が完全一致するか照合',
+    '',
+    '【預かり金ご精算書の作り方（他社間で現金を受け取ったとき）】',
+    '・提出の向きは 施工元（作業した店）→ 案件元（集客した店）',
+    '・現場で預かった現金総額を、一旦全額返還・精算するための書類',
+    '・売上管理表をフィルターで「案件元＝請求相手」「支払い方法＝現金」に絞る',
+    '・転記する項目：作業日／お客様名／作業内容・媒体名／受領した現金金額（値のみ貼り付け）',
+    '・現金案件は3点セット：①預かり金ご精算書 ②店舗間請求書（現金分）③店舗間支払い通知書（現金分）。電子決済は②③のみ',
+    '・②の請求額と③の支払額が完全一致しているか確認。振込は差額をまとめて1回でOK'
+  ].join('\n');
 
   // ---------- 月次集計 ----------
   function viewHome(){
@@ -561,9 +598,15 @@ var Store = (function(){
     if (t.uncalc) alerts.push('<div class="alert warn">手数料率などが未登録で計算できない案件が <b>'+t.uncalc+'件</b> あります。</div>');
     if (t.incomplete) alerts.push('<div class="alert info">チェックリストが終わっていない案件が <b>'+t.incomplete+'件</b> あります。 <a href="#check">チェックへ</a></div>');
     var unsettled = t.rows.filter(function(x){ var rc = K.receiver(x.c, D.settings); return (rc==='スタッフ（現金）'||rc==='スタッフ口座') && x.c.settle!=='精算済'; });
-    if (unsettled.length) alerts.push('<div class="alert warn">スタッフが受け取った売上で未精算が <b>'+unsettled.length+'件・'+yen(unsettled.reduce(function(s,x){ return s+(x.r.sales||0); },0))+'</b> あります（月末にまとめて精算）。</div>');
+    if (unsettled.length) alerts.push('<div class="alert warn">スタッフが受け取った売上で未精算が <b>'+unsettled.length+'件・'+yen(unsettled.reduce(function(s,x){ return s+(x.r.sales||0); },0))+'</b> あります（翌月28日頃に前月分をまとめて精算）。</div>');
+    var pm = shiftMonth(state.month, -1);
+    var prevCash = K.summarize(D.cases, D.rules, D.settings, {month:pm, biz:state.biz}).rows.filter(function(x){ var rc = K.receiver(x.c, D.settings); return (rc==='スタッフ（現金）'||rc==='スタッフ口座') && x.c.settle!=='精算済'; });
+    if (prevCash.length) alerts.unshift('<div class="alert bad">'+monthLabel(pm)+'分のスタッフ受取分（現金・菅さんの口座）が未精算：<b>'+prevCash.length+'件・'+yen(prevCash.reduce(function(s,x){ return s+(x.r.sales||0); },0))+'</b>。28日頃に金額を伝えて現金精算書を発行してください。</div>');
     var unpaid = t.rows.filter(function(x){ return x.c.deposit!=='確認済' && K.receiver(x.c, D.settings)!=='スタッフ（現金）'; });
     if (unpaid.length) alerts.push('<div class="alert info">入金確認がまだの案件：<b>'+unpaid.length+'件</b></div>');
+    var mdone = D.settings['monthly-'+state.month] || {};
+    var lateM = MONTHLY.filter(function(m){ return !mdone[m.k] && (state.month < thisMonth() || (state.month===thisMonth() && today>m.due)); });
+    if (lateM.length) alerts.unshift('<div class="alert bad">期限を過ぎた月次作業が <b>'+lateM.length+'件</b>：'+lateM.map(function(m){ return esc(m.t.split('（')[0]); }).join('、')+'</div>');
     var pend = D.rules.filter(function(r){ return r.pending && !r.deleted; });
     if (pend.length) alerts.push('<div class="alert warn">代表の確認待ちのルールが <b>'+pend.length+'件</b> あります。 <a href="#rules">ルールを見る</a></div>');
 
@@ -588,8 +631,30 @@ var Store = (function(){
       '<p class="muted">※「売上」はお客様のお支払い総額、「実入り」は手数料と他社の取り分を引いた後、「利益」は実入りから報酬と経費を引いた額です。入金額とは別です。</p>'+
       (alerts.length ? '<div class="card"><h2>確認が必要なこと</h2>'+alerts.join('')+'</div>' : '<div class="card"><div class="alert info">この月の確認事項はありません。</div></div>')+
       '<div class="card"><h2>内訳</h2>'+table(t.byMedia,'媒体別')+table(t.byStore,'店舗別（相手先）')+(t.count?'':'<p class="muted">この月の案件はまだありません。</p>')+'</div>'+
-      '<div class="card"><h2>毎月の予定</h2><ul class="sched">'+SCHEDULE.map(function(s){ var now = (state.month===thisMonth() && today>=s.from && today<=s.to); return '<li class="'+(now?'now':'')+'">'+(now?'👉 ':'')+s.from+'〜'+(s.to===31?'末':s.to)+'日：'+esc(s.t)+'</li>'; }).join('')+'</ul></div>';
+      monthlyCard();
     bindBars(viewHome);
+    app.querySelectorAll('[data-mk]').forEach(function(b){ b.onchange = function(){
+      var key = 'monthly-'+state.month, cur = Object.assign({}, D.settings[key]||{});
+      cur[b.dataset.mk] = b.checked ? new Date().toISOString().slice(0,10) : '';
+      var o = {}; o[key] = cur;
+      Store.saveSettings(o).then(reload).then(viewHome);
+    }; });
+  }
+  function monthlyCard(){
+    var done = D.settings['monthly-'+state.month] || {};
+    var isNow = state.month===thisMonth(), today = new Date().getDate(), past = state.month < thisMonth();
+    var n = MONTHLY.filter(function(m){ return done[m.k]; }).length;
+    return '<div class="card"><h2>月次チェックリスト（'+monthLabel(state.month)+'の作業・'+n+'/'+MONTHLY.length+'）</h2>'+
+      '<p class="muted">対象はおもに前月（'+monthLabel(shiftMonth(state.month,-1))+'）分です。チェックするとすぐ保存されます。</p>'+
+      '<div class="progress"><i style="width:'+(n/MONTHLY.length*100)+'%"></i></div>'+
+      MONTHLY.map(function(m){
+        var late = !done[m.k] && (past || (isNow && today>m.due));
+        var soon = !done[m.k] && isNow && !late && today>=m.due-3;
+        return '<label class="cl-item"><input type="checkbox" data-mk="'+m.k+'"'+(done[m.k]?' checked':'')+'>'+
+          '<span class="lbl"><b>'+(m.due===31?'月末':m.due+'日')+'</b>　'+esc(m.t)+
+          (done[m.k]?' <span class="badge ok">'+esc(String(done[m.k]).slice(5).replace('-','/'))+' 完了</span>':'')+
+          (late?' <span class="badge bad">期限切れ</span>':'')+(soon?' <span class="badge warn">もうすぐ</span>':'')+'</span></label>';
+      }).join('')+'</div>';
   }
   function kpi(l, v, cls){ return '<div class="kpi '+(cls||'')+'"><div class="l">'+l+'</div><div class="v">'+v+'</div></div>'; }
 
@@ -773,6 +838,9 @@ var Store = (function(){
         '<label class="f"><span>適用開始日（この施工日から）</span><input type="date" name="from" required value="'+today+'"></label></div>'+
         '<label class="f"><span>理由・メモ</span><input type="text" name="memo" placeholder="例：代表の指示（12/4）"></label>'+
         '<div class="actions"><button class="primary" type="submit">追加する</button></div></form>'+
+      '<div class="card"><h2>ルールメモ</h2><p class="muted">売上登録のルールや書類の作り方のメモです。変更すると変更履歴に残ります。</p>'+
+        '<textarea id="memo" style="min-height:320px">'+esc(D.settings.ruleMemo!==undefined ? D.settings.ruleMemo : DEFAULT_MEMO)+'</textarea>'+
+        '<div class="actions" style="margin-top:8px"><button class="primary" id="savememo">メモを保存</button></div></div>'+
       '<div class="card"><h2>報酬の対象スタッフ</h2><label class="f"><span>名前（カンマ区切り）</span><input type="text" id="staffs" value="'+esc((D.settings.cmStaff||[]).join(', '))+'"></label><button id="savestaff">保存</button></div>'+
       '<div class="card"><h2>変更履歴</h2>'+(D.history.length? '<div class="tablewrap"><table><tr><th>日時</th><th>内容</th><th>対象</th><th>操作した人</th></tr>'+
         D.history.slice(0,100).map(function(h){ return '<tr><td>'+esc(String(h.at).slice(0,16).replace('T',' '))+'</td><td style="text-align:left">'+esc(h.type)+'</td><td style="text-align:left;white-space:normal">'+esc(h.summary)+'</td><td>'+esc(h.user)+'</td></tr>'; }).join('')+'</table></div>' : '<p class="muted">まだ変更はありません。</p>')+'</div>'+
@@ -797,8 +865,11 @@ var Store = (function(){
       Store.saveRule(r).then(reload).then(viewRules); });
     }; });
     document.getElementById('savestaff').onclick = function(){
-      var s = Object.assign({}, D.settings, {cmStaff: document.getElementById('staffs').value.split(/[,、]/).map(function(x){ return x.trim(); }).filter(Boolean)});
+      var s = ({cmStaff: document.getElementById('staffs').value.split(/[,、]/).map(function(x){ return x.trim(); }).filter(Boolean)});
       Store.saveSettings(s).then(reload).then(function(){ toast('保存しました'); viewRules(); });
+    };
+    document.getElementById('savememo').onclick = function(){
+      Store.saveSettings({ruleMemo: document.getElementById('memo').value}).then(reload).then(function(){ toast('メモを保存しました'); viewRules(); });
     };
     var rs = document.getElementById('reset');
     if (rs) rs.onclick = function(){ ask('この端末のお試しデータを消して、架空データに戻しますか？').then(function(ok){ if (ok){ Store.resetDemo(); reload().then(viewRules); } }); };
