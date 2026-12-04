@@ -588,8 +588,13 @@ var Store = (function(){
     mode: onGas ? 'gas' : 'local',
     sheetUrl: 'https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/edit',
     detect: function(){
-      if (onGas || !(window.claude && window.claude.use)) return Promise.resolve(api.mode);
-      return Promise.resolve(window.claude.use('mcp')).then(function(m){ if (m){ mcp = m; api.mode = 'sheets'; } return api.mode; }, function(){ return api.mode; });
+      if (onGas) return Promise.resolve(api.mode);
+      if (!(window.claude && window.claude.use)){ api.why = 'claude.ai の外で開いているため、Google Sheets コネクタが使えません'; return Promise.resolve(api.mode); }
+      return Promise.resolve(window.claude.use('mcp')).then(function(m){
+        if (m){ mcp = m; api.mode = 'sheets'; }
+        else api.why = 'この画面では Google Sheets コネクタが使えませんでした（コネクタ未追加、またはこのアプリへの許可がオフの可能性）';
+        return api.mode;
+      }, function(e){ api.why = 'コネクタの準備でエラー：'+(e && (e.code||e.message) || e); return api.mode; });
     },
     load: function(){
       if (api.mode==='sheets') return serial(sheetsLoad);
@@ -1150,6 +1155,13 @@ var Store = (function(){
   }
 
   function showMode(){ document.getElementById('mode').textContent = Store.mode==='local' ? 'お試しモード（この端末だけに保存・架空データ）' : '保存先：Googleスプレッドシート'; }
+  function whyBanner(){
+    if (Store.mode!=='local' || !Store.why) return;
+    var d = document.createElement('div'); d.className = 'card';
+    d.innerHTML = '<div class="alert warn"><b>スプレッドシートにつながっていません。</b>入力しても保存されません（お試しモード）。<br>理由：'+esc(Store.why)+'<br>直し方：claude.ai の「設定 → コネクタ」で Google Sheets を追加（またはつなぎ直し）してから、このアプリを開き直してください。</div><div class="actions"><button id="reconnect" class="primary">もう一度つなぐ</button></div>';
+    app.insertBefore(d, app.firstChild);
+    document.getElementById('reconnect').onclick = function(){ location.reload(); };
+  }
   // つながらないときの理由と直し方（種類ごとに分けて表示）
   function sheetError(e){
     var c = e && e.code, m;
@@ -1166,7 +1178,7 @@ var Store = (function(){
   function start(){
     app.innerHTML = '<div class="card">読み込み中…</div>';
     showMode();
-    reload().then(function(){ showMode(); route(); }).catch(function(e){
+    reload().then(function(){ showMode(); route(); whyBanner(); }).catch(function(e){
       var sheets = Store.mode==='sheets';
       app.innerHTML = '<div class="card"><h2>'+(sheets?'スプレッドシートにつながりません':'読み込みに失敗しました')+'</h2><div class="alert bad">'+esc(sheets ? sheetError(e) : String(e))+'</div>'+
         '<div class="actions"><button class="primary" id="retry">もう一度つなぐ</button>'+(sheets?'<button id="demo">お試しモード（架空データ）で開く</button>':'')+'</div>'+
@@ -1175,7 +1187,7 @@ var Store = (function(){
       var dm = document.getElementById('demo'); if (dm) dm.onclick = function(){ Store.useDemo(); start(); };
     });
   }
-  window.addEventListener('hashchange', route);
+  window.addEventListener('hashchange', function(){ route(); whyBanner(); });
   Store.detect().then(start);
   window.__keiri = {state:state, data:function(){ return D; }};
 })();
