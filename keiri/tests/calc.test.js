@@ -228,4 +228,11 @@ test('他社間請求：A（ユアマ5:5）・B（カード6:4）・C（現金�
   assert.strictEqual(g.net, 27600 + 5000 - 10200 - 18500);
 });
 
+test('他社間請求：スプシと同じく1件ごとに丸めず合計で円にする（ユアマ6,837円×2件→6,837円）', () => {
+  const mk = (id, d) => Object.assign({}, base, { id, date: d, customer: id, sekou: CM, moto: '笑がお吉日', media: 'ユアマイスター', payment: 'クレジットカード', sales: 6837 });
+  const g = K.interBill([mk('p', '2026-11-01'), mk('q', '2026-11-02')], rules, settings, '2026-11', CM)[0];
+  assert.strictEqual(g.out.total, 6837);
+  assert.strictEqual(g.out.A[0].area, '九州');
+});
+
 console.log('\nすべて成功：' + n + '件');

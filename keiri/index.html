@@ -423,6 +423,8 @@ var Keiri = (function(){
     if (c.payment==='クレジットカード') return '自社カード決済';
     return c.payment||'';
   }
+  // 請求書スプシの「住所」欄は地方名（例：九州）
+  function sheetArea(c){ return (c.area==='宮崎'||c.area==='長崎'||c.area==='九州') ? '九州' : (c.area||''); }
   function interBill(cases, rules, settings, month, biz){
     var groups = {};
     cases.forEach(function(c){
@@ -439,13 +441,14 @@ var Keiri = (function(){
       if (!sec){ g.problems.push({c:c, msg:'決済方法が未入力（A/B/Cの区分が決まりません）'}); return; }
       if (r.cmShare===null || r.cmIncome===null){ g.problems.push({c:c, msg:'分配率・手数料が決まらず計算できません'}); return; }
       var rate = dir==='out' ? r.cmShare : 1-r.cmShare;          // 施工元の割合
-      var amount = dir==='out' ? r.cmIncome : r.partnerAmt;        // 施工元の取り分＝請求額
-      var item = {c:c, date:c.date, customer:c.customer||'', media:c.media||'', payment:sheetPayment(c), sales:r.sales, rate:rate, amount:amount};
+      // 施工元の取り分＝請求額。請求書スプシと同じく1件ごとには丸めず（=決済額×割合）、合計で円にする
+      var amount = r.sales*rate;
+      var item = {c:c, date:c.date, customer:c.customer||'', area:sheetArea(c), media:c.media||'', payment:sheetPayment(c), sales:r.sales, rate:rate, amount:amount};
       var d = g[dir]; d[sec].push(item); d.total += amount; if (sec==='C') d.cash += r.sales;
     });
     return Object.keys(groups).sort().map(function(k){
       var g = groups[k];
-      ['out','in'].forEach(function(dir){ ['A','B','C'].forEach(function(sec){ g[dir][sec].sort(function(a,b){ return (a.date||'').localeCompare(b.date||''); }); }); });
+      ['out','in'].forEach(function(dir){ g[dir].total = Math.round(g[dir].total); ['A','B','C'].forEach(function(sec){ g[dir][sec].sort(function(a,b){ return (a.date||'').localeCompare(b.date||''); }); }); });
       // 受け取る＝自社の請求額＋相手が預かった現金（全額返してもらう）
       // 払う　　＝相手の請求額＋自社が預かった現金（全額返す）
       g.receive = g.out.total + g['in'].cash;
@@ -827,7 +830,7 @@ var Store = (function(){
     if (!d.A.length && !d.B.length && !d.C.length) return '';
     var rows = ['A','B','C'].map(function(sec){
       if (!d[sec].length) return '';
-      var sub = d[sec].reduce(function(a,x){ return a+x.amount; },0);
+      var sub = Math.round(d[sec].reduce(function(a,x){ return a+x.amount; },0));
       return '<h3 class="mg">'+SEC_LABEL[sec]+'　小計 '+yen(sub)+'</h3><div class="tablewrap"><table><tr><th>作業日</th><th>お客様</th><th>媒体</th><th>支払い方法</th><th>決済額</th><th>施工元の割合</th><th>請求額</th></tr>'+
         d[sec].map(function(x){ return '<tr><td>'+esc(x.date.slice(5).replace('-','/'))+'</td><td><a href="#case-'+esc(x.c.id)+'">'+esc(x.customer)+'</a></td><td>'+esc(x.media)+'</td><td>'+esc(x.payment)+'</td><td class="n">'+yen(x.sales)+'</td><td class="n">'+K.pct(x.rate)+'</td><td class="n">'+yen(x.amount)+'</td></tr>'; }).join('')+
         '</table></div><div class="actions"><button type="button" class="small" data-copy="'+esc(g.key+'|'+dir+'|'+sec)+'">この区分を貼り付け用にコピー</button></div>';
@@ -844,7 +847,7 @@ var Store = (function(){
     app.innerHTML = monthBar()+
       '<div class="card"><h2>他社間請求（'+monthLabel(state.month)+'施工分）</h2>'+
       '<p class="muted">提出 '+monthLabel(due)+'4日まで／内容確定 5日まで／振込 '+monthLabel(due)+'末。施工元6：案件元4（ユアマイスターは5:5）、手数料を引く前の売上で分けます。</p>'+
-      '<p class="muted">「貼り付け用にコピー」は、請求書スプシの「作業日・発注者・住所・決済額・支払い方法」の列に<b>値のみ貼り付け</b>できる形です（住所は空欄。割合と請求額はスプシの計算式のまま）。</p></div>'+
+      '<p class="muted">「貼り付け用にコピー」は、請求書スプシの「作業日・発注者・住所・決済額・支払い方法」の列に<b>値のみ貼り付け</b>できる形です（住所の欄は「九州」などの地方名。割合と請求額はスプシの計算式のまま）。</p></div>'+
       (list.length ? list.map(function(g){
         var s = st[g.key] || {};
         function chk(k, l){ return '<label class="cl-item"><input type="checkbox" data-ik="'+esc(g.key)+'" data-ikk="'+k+'"'+(s[k]?' checked':'')+'><span class="lbl">'+l+(s[k]?' <span class="badge ok">'+esc(String(s[k]).slice(5).replace('-','/'))+'</span>':'')+'</span></label>'; }
@@ -885,7 +888,7 @@ var Store = (function(){
     }; });
     app.querySelectorAll('[data-copy]').forEach(function(b){ b.onclick = function(){
       var p = b.dataset.copy.split('|'), g = list.filter(function(x){ return x.key===p[0]+'|'+p[1]; })[0];
-      var txt = g[p[2]][p[3]].map(function(x){ return [x.date.replace(/-/g,'/'), x.customer, '', x.sales, x.payment].join('\t'); }).join('\n');
+      var txt = g[p[2]][p[3]].map(function(x){ return [x.date.replace(/-/g,'/'), x.customer, x.area, x.sales, x.payment].join('\t'); }).join('\n');
       var box = document.getElementById('copybox');
       box.innerHTML = '<div class="card"><h2>貼り付け用（'+esc(g.partner)+'・'+p[3]+'）</h2><textarea readonly style="min-height:120px">'+esc(txt)+'</textarea><p class="muted">コピーできない場合は、上の枠を長押しして全選択→コピーしてください。</p></div>';
       var ta = box.querySelector('textarea'); ta.focus(); ta.select();
