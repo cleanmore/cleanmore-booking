@@ -86,6 +86,9 @@ th{font-size:12px;color:var(--sub);font-weight:600}
 .sched li.now{font-weight:700;color:var(--main)}
 .actions{display:flex;gap:8px;flex-wrap:wrap}
 .hidden{display:none!important}
+.seg{display:flex;gap:6px;margin:0 0 10px}
+.seg button{flex:1;min-height:40px;padding:6px 8px;font-size:15px}
+.seg button.on{background:var(--main);color:#fff;border-color:var(--main);font-weight:700}
 .modal{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:30;padding:16px}
 .modal .box{background:#fff;border-radius:14px;padding:18px;max-width:420px;width:100%;white-space:pre-line}
 .toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#1f2937;color:#fff;padding:10px 16px;border-radius:10px;z-index:20;font-size:14px}
@@ -117,7 +120,13 @@ var Keiri = (function(){
   var ACY = 'ACY';
   var MEDIA = ['ミツモア','くらしのマーケット','ユアマイスター','おうちにプロ','ホームページ','その他'];
   var PAYMENTS = ['クレジットカード','現金','PayPay','NP後払い','楽天ペイ','請求書','その他'];
-  var AREAS = ['九州','関東','関西','中部','その他'];
+  var AREAS = ['宮崎','長崎','関東','関西','中部','その他'];
+  var ARIGATOU = 'ありがとう';
+  var BIZ = [CM, ARIGATOU];
+  // 事業の分け方：宮崎（菅さん）・長崎（代表）＝クリーンモア、それ以外の地域＝ありがとう
+  var CM_AREAS = ['宮崎','長崎','九州'];
+  function bizOf(c){ if (c.biz && c.biz!=='auto') return c.biz; return (!c.area || CM_AREAS.indexOf(c.area)>=0) ? CM : ARIGATOU; }
+  function isOwn(name){ return BIZ.indexOf((name||'').trim())>=0; }
   var STORES = [CM,'ACY','エアコンクリーニングさわやか','笑がお吉日','タスカル','アロー電工','DAIZEN','BASE',
     'ありがとう','生活空間','SSB','CF','アカデミー','Fアートクリーン','健心印','KSS','スマイルクリーン','＋α'];
 
@@ -140,8 +149,9 @@ var Keiri = (function(){
     {key:'fee.ミツモア', value:0.22, from:'2000-01-01', memo:'ミツモア手数料（2026/11/30施工分まで）'},
     {key:'fee.ミツモア', value:0.25, from:'2026-12-01', memo:'ミツモア手数料25%（決済手数料込み）2026/12/1施工分から'},
     {key:'fee.くらしのマーケット', value:0.20, from:'2000-01-01', memo:'くらしのマーケット手数料'},
+    {key:'fee.おうちにプロ', value:0.25, from:'2000-01-01', memo:'おうちにプロ手数料（長崎）'},
     {key:'fee.ホームページ', value:0, from:'2000-01-01', memo:'ホームページは手数料なし'},
-    {key:'fee.ユアマイスター', value:0, from:'2000-01-01', memo:'ユアマイスターは手数料差引後の金額を売上に入力するので、ここでは引かない'},
+    {key:'fee.ユアマイスター', value:0, from:'2000-01-01', memo:'ユアマイスターは手数料差引後の金額を売上に入力するので、ここでは引かない（長崎は業務委託料なので、そのままの金額）'},
     {key:'reward.honbu', value:0.45, from:'2000-01-01', memo:'本部経費（売上から差し引く割合）'},
     {key:'reward.base', value:0.60, from:'2000-01-01', memo:'歩合の基本（チェック0個）'},
     {key:'reward.perCheck', value:0.05, from:'2000-01-01', memo:'口コミ・LINE・インスタ 1つ達成ごとに歩合に加算（3つで75%＝売上の41.25%）'},
@@ -179,6 +189,12 @@ var Keiri = (function(){
     return best;
   }
 
+  // 報酬が出ない担当（長崎は代表＝本部が担当）
+  function isNoReward(staff, settings){
+    var list = (settings && settings.noRewardStaff) || ['代表（本部）'];
+    var s = String(staff||'').replace(/[\s　]/g,'');
+    return list.some(function(x){ return String(x).replace(/[\s　]/g,'')===s; }) || /代表|本部/.test(s);
+  }
   function isCmStaff(staff, settings){
     if (isBlank(staff)) return false;
     var list = (settings && settings.cmStaff) || ['菅 良太'];
@@ -193,7 +209,8 @@ var Keiri = (function(){
     var S = num(c.sales), U = num(c.upsell) || 0;
     var date = c.date || '';
     var sekou = (c.sekou||'').trim(), moto = (c.moto||'').trim();
-    var cmSekou = sekou===CM, cmMoto = moto===CM;
+    var cmSekou = isOwn(sekou), cmMoto = isOwn(moto);
+    var own = out.biz = bizOf(c);
     out.type = cmSekou && cmMoto ? 'self' : (cmMoto ? 'cm-moto' : (cmSekou ? 'cm-sekou' : 'none'));
     out.partner = out.type==='cm-moto' ? sekou : (out.type==='cm-sekou' ? moto : '');
     out.sales = S;
@@ -201,7 +218,7 @@ var Keiri = (function(){
     out.cmIncome = null; out.profit = null; out.reward = 0; out.rewardAuto = 0; out.expense = 0; out.fee = 0; out.partnerAmt = null; out.staffIsCm = false; out.expMissing = [];
     function use(key){ var r = getRule(rules, key, date); if (r){ out.used.push(r); if (r.pending) out.warnings.push({lv:'warn', msg:'「'+ruleLabel(key)+'」は要確認のルールです'}); } return r; }
 
-    if (out.type==='none'){ out.warnings.push({lv:'bad', msg:'施工店・案件元のどちらにもクリーンモアがありません'}); }
+    if (out.type==='none'){ out.warnings.push({lv:'bad', msg:'施工店・案件元のどちらにも自社（'+own+'）がありません'}); }
     if (S===null){
       out.ok = false;
       out.warnings.push({lv:'warn', msg:'売上が未入力です（0円とは区別しています）'});
@@ -232,7 +249,7 @@ var Keiri = (function(){
       if (shareOv!==null){ cmShare = shareOv/100; shareWhy='個別条件（手入力）'; }
       else if (c.media==='ユアマイスター'){ var y = use('split.yourmeister'); cmShare = y?Number(y.value):null; shareWhy='ユアマイスターは5:5'; }
       else { var sk = use('split.sekou'); if (sk){ cmShare = out.type==='cm-sekou' ? Number(sk.value) : 1-Number(sk.value); }
-        shareWhy = out.type==='cm-sekou' ? 'クリーンモアが施工元' : 'クリーンモアが案件元'; }
+        shareWhy = out.type==='cm-sekou' ? own+'が施工元' : own+'が案件元'; }
       if (cmShare===null){ out.ok=false; out.warnings.push({lv:'warn', msg:'他社間の分配率が決まっていません'}); }
     }
 
@@ -251,11 +268,11 @@ var Keiri = (function(){
         out.steps.push({l:'案件元（'+out.partner+'）の取り分', v:-partnerAmt, why:shareWhy+'：売上×案件元 '+pct(1-cmShare)+'（手数料は案件元が負担）'});
       }
       if (cmPaysFee) out.steps.push(feeOv!==null ? {l:'ポータルサイト手数料（個別入力）', v:-cmFee, why:'案件ごとの個別条件を優先'}
-        : {l:'ポータルサイト手数料', v:-cmFee, why:(c.media||'')+' '+pct(feeRate)+'（'+ruleFrom(out.used,'fee.'+c.media)+'）'+(out.type==='cm-moto'?'・案件元のクリーンモアが負担':'')});
+        : {l:'ポータルサイト手数料', v:-cmFee, why:(c.media||'')+' '+pct(feeRate)+'（'+ruleFrom(out.used,'fee.'+c.media)+'）'+(out.type==='cm-moto'?'・案件元の'+own+'が負担':'')});
       if (kurama) out.steps.push({l:'ポータルサイト手数料', v:0, why:'宮崎のくらしのマーケットは手数料を菅さんが負担'});
     }
     out.fee = cmFee; out.cmShare = cmShare; out.partnerAmt = partnerAmt; out.cmIncome = cmIncome; out.kurama = kurama;
-    if (cmIncome!==null) out.steps.push({l:'クリーンモアの実入り', v:cmIncome, why:'', strong:true});
+    if (cmIncome!==null) out.steps.push({l:own+'の実入り', v:cmIncome, why:'', strong:true});
 
     // ---- スタッフ報酬（手数料を引く前の売上が基準） ----
     var reward = 0, rewardAuto = 0;
@@ -285,7 +302,7 @@ var Keiri = (function(){
         reward = rewardAuto;
         out.steps.push({l:'スタッフ報酬（'+c.staff+'）', v:-rewardAuto, why:why});
       }
-    } else if (!isBlank(c.staff) && cmSekou && !staffIsCm){
+    } else if (!isBlank(c.staff) && cmSekou && !staffIsCm && !isNoReward(c.staff, settings)){
       out.warnings.push({lv:'warn', msg:'担当「'+c.staff+'」はクリーンモアの報酬対象に登録されていません'});
     }
     out.reward = reward; out.rewardAuto = rewardAuto; out.staffIsCm = staffIsCm;
@@ -315,10 +332,11 @@ var Keiri = (function(){
   // 受け取った人（自動判定）
   function receiver(c, settings){
     if (!isBlank(c.receiver) && c.receiver!=='auto') return c.receiver;
-    if (c.payment==='現金') return (c.sekou===CM) ? 'スタッフ（現金）' : '他社';
-    if (c.media==='くらしのマーケット' && isCmStaff(c.staff, settings) && c.area==='九州') return 'スタッフ口座';
-    if (c.moto && c.moto!==CM) return '他社';
-    return 'クリーンモア';
+    var own = bizOf(c);
+    if (c.payment==='現金') return isOwn(c.sekou) ? (isNoReward(c.staff, settings) ? own : 'スタッフ（現金）') : '他社';
+    if (c.media==='くらしのマーケット' && isCmStaff(c.staff, settings) && (c.area==='宮崎'||c.area==='九州')) return 'スタッフ口座';
+    if (c.moto && !isOwn(c.moto)) return '他社';
+    return own;
   }
 
   // チェックリスト：対象外を自動判定
@@ -327,7 +345,7 @@ var Keiri = (function(){
     var rec = receiver(c, settings);
     var items = CHECKLIST.map(function(it){
       var na = false;
-      if (it.k==='cash' && rec==='クリーンモア') na = true;
+      if (it.k==='cash' && isOwn(rec)) na = true;
       if (it.k==='inter' && r && r.type==='self') na = true;
       if (it.k==='reward' && r && !r.staffIsCm) na = true;
       var v = cl[it.k] || (na ? 'na' : '');
@@ -344,6 +362,7 @@ var Keiri = (function(){
     var list = cases.filter(function(c){
       if (c.deleted) return false;
       if (filter.month && (c.date||'').slice(0,7)!==filter.month) return false;
+      if (filter.biz && bizOf(c)!==filter.biz) return false;
       if (filter.store && c.sekou!==filter.store && c.moto!==filter.store) return false;
       if (filter.media && c.media!==filter.media) return false;
       if (filter.area && c.area!==filter.area) return false;
@@ -369,7 +388,7 @@ var Keiri = (function(){
       var dk = [c.date, (c.customer||'').replace(/[\s　様]/g,''), r.sales].join('|');
       if (seen[dk]){ r.warnings.push({lv:'bad', msg:'同じ日付・お客様・金額の案件があります（二重計上の可能性）'}); seen[dk].r.warnings.push({lv:'bad', msg:'同じ日付・お客様・金額の案件があります（二重計上の可能性）'}); }
       else seen[dk] = {c:c, r:r};
-      [['byMedia', c.media||'未選択'], ['byStore', c.sekou===CM ? (c.moto===CM ? CM+'（自社）' : c.moto||'未入力') : (c.sekou||'未入力')]].forEach(function(p){
+      [['byMedia', c.media||'未選択'], ['byStore', isOwn(c.sekou) ? (isOwn(c.moto) ? bizOf(c)+'（自社）' : c.moto||'未入力') : (c.sekou||'未入力')]].forEach(function(p){
         var g = t[p[0]][p[1]] = t[p[0]][p[1]] || {count:0, sales:0, cmIncome:0, reward:0, profit:0};
         g.count++; if (r.sales!==null) g.sales += r.sales;
         if (r.cmIncome!==null){ g.cmIncome += r.cmIncome; g.reward += r.reward; g.profit += r.profit; }
@@ -381,7 +400,7 @@ var Keiri = (function(){
     return t;
   }
 
-  return {CM:CM, ACY:ACY, MEDIA:MEDIA, PAYMENTS:PAYMENTS, AREAS:AREAS, STORES:STORES, CHECKLIST:CHECKLIST,
+  return {CM:CM, ACY:ACY, ARIGATOU:ARIGATOU, BIZ:BIZ, bizOf:bizOf, isOwn:isOwn, isNoReward:isNoReward, MEDIA:MEDIA, PAYMENTS:PAYMENTS, AREAS:AREAS, STORES:STORES, CHECKLIST:CHECKLIST,
           DEFAULT_RULES:DEFAULT_RULES, ruleLabel:ruleLabel, getRule:getRule, calcCase:calcCase, summarize:summarize,
           checklistState:checklistState, receiver:receiver, isCmStaff:isCmStaff, num:num, isBlank:isBlank, yen:yen, pct:pct};
 })();
@@ -392,7 +411,7 @@ if (typeof module!=='undefined') module.exports = Keiri;
 <script>
 var Store = (function(){
   var onGas = typeof google!=='undefined' && google.script && google.script.run;
-  var LS = 'cleanmore-keiri-demo-v2';
+  var LS = 'cleanmore-keiri-demo-v3';
 
   function gasCall(fn, arg){
     return new Promise(function(res, rej){
@@ -404,18 +423,21 @@ var Store = (function(){
     // テスト用の架空データ（実在のお客様ではありません）
     var C = Keiri.CM;
     var rows = [
-      {date:'2026-11-03', customer:'テスト一郎', area:'九州', sekou:C, moto:C, media:'ミツモア', payment:'クレジットカード', sales:20000, staff:'菅 良太', chkReview:true, chkLine:true, chkInsta:true, transport:0, parking:0, allowance:0},
-      {date:'2026-11-05', customer:'架空花子', area:'九州', sekou:C, moto:C, media:'くらしのマーケット', payment:'クレジットカード', sales:13000, upsell:2000, staff:'菅 良太', chkReview:false, chkLine:true, chkInsta:true, transport:0, parking:500, allowance:0},
-      {date:'2026-11-08', customer:'見本次郎', area:'九州', sekou:C, moto:C, media:'ミツモア', payment:'現金', sales:25000, upsell:4000, staff:'菅 良太', chkLine:true, transport:0, parking:0, allowance:0},
-      {date:'2026-11-10', customer:'例題三郎', area:'関東', sekou:'ACY', moto:C, media:'ミツモア', payment:'クレジットカード', sales:11500, staff:'（ACYスタッフ）'},
-      {date:'2026-11-15', customer:'仮名さくら', area:'九州', sekou:C, moto:'ACY', media:'おうちにプロ', payment:'クレジットカード', sales:10000, staff:'菅 良太', chkLine:true, chkInsta:true, transport:0, parking:0, allowance:0},
-      {date:'2026-11-20', customer:'試験美咲', area:'九州', sekou:C, moto:'笑がお吉日', media:'ユアマイスター', payment:'クレジットカード', sales:6837, staff:'菅 良太', chkReview:true, chkLine:true, chkInsta:true, transport:0, parking:0, allowance:0},
-      {date:'2026-11-26', customer:'検証健太', area:'九州', sekou:C, moto:C, media:'ホームページ', payment:'クレジットカード', sales:33800, staff:'菅 良太', transport:1200, parking:0, allowance:0},
-      {date:'2026-12-01', customer:'模擬太郎', area:'九州', sekou:C, moto:C, media:'くらしのマーケット', payment:'NP後払い', sales:11000, staff:'菅 良太', chkLine:true},
-      {date:'2026-12-02', customer:'サンプル涼子', area:'九州', sekou:C, moto:C, media:'ミツモア', payment:'現金', sales:12000, staff:'菅 良太', chkReview:true, chkLine:true, chkInsta:true, transport:0, parking:0, allowance:0},
-      {date:'2026-12-02', customer:'練習健二', area:'九州', sekou:C, moto:'ACY', media:'ミツモア', payment:'クレジットカード', sales:10000, staff:'菅 良太', chkReview:true, chkLine:true, chkInsta:true, transport:0, parking:2000, allowance:0, memo:'利益マイナスの例'},
-      {date:'2026-12-03', customer:'未定ゆう', area:'九州', sekou:C, moto:C, media:'ミツモア', payment:'クレジットカード', sales:'', staff:'菅 良太', memo:'金額確認待ち（未入力の例）'},
-      {date:'2026-12-03', customer:'無料点検', area:'九州', sekou:C, moto:C, media:'ホームページ', payment:'その他', sales:0, staff:'菅 良太', transport:0, parking:0, allowance:0, memo:'0円の例（未入力とは別）'}
+      {date:'2026-11-03', customer:'テスト一郎', area:'宮崎', sekou:C, moto:C, media:'ミツモア', payment:'クレジットカード', sales:20000, staff:'菅 良太', chkReview:true, chkLine:true, chkInsta:true, transport:0, parking:0, allowance:0},
+      {date:'2026-11-05', customer:'架空花子', area:'宮崎', sekou:C, moto:C, media:'くらしのマーケット', payment:'クレジットカード', sales:13000, upsell:2000, staff:'菅 良太', chkReview:false, chkLine:true, chkInsta:true, transport:0, parking:500, allowance:0},
+      {date:'2026-11-08', customer:'見本次郎', area:'宮崎', sekou:C, moto:C, media:'ミツモア', payment:'現金', sales:25000, upsell:4000, staff:'菅 良太', chkLine:true, transport:0, parking:0, allowance:0},
+      {date:'2026-11-10', customer:'例題三郎', area:'関東', sekou:'ACY', moto:'ありがとう', media:'ミツモア', payment:'クレジットカード', sales:11500, staff:'（ACYスタッフ）'},
+      {date:'2026-11-12', customer:'長崎試子', area:'長崎', sekou:C, moto:C, media:'おうちにプロ', payment:'クレジットカード', sales:12000, staff:'代表（本部）', transport:0, parking:0, allowance:0},
+      {date:'2026-11-18', customer:'長崎例男', area:'長崎', sekou:C, moto:C, media:'ユアマイスター', payment:'クレジットカード', sales:9000, staff:'代表（本部）', transport:0, parking:0, allowance:0, memo:'長崎のユアマイスターは業務委託料（手数料なし）'},
+      {date:'2026-11-15', customer:'仮名さくら', area:'宮崎', sekou:C, moto:'ACY', media:'おうちにプロ', payment:'クレジットカード', sales:10000, staff:'菅 良太', chkLine:true, chkInsta:true, transport:0, parking:0, allowance:0},
+      {date:'2026-11-20', customer:'試験美咲', area:'宮崎', sekou:C, moto:'笑がお吉日', media:'ユアマイスター', payment:'クレジットカード', sales:6837, staff:'菅 良太', chkReview:true, chkLine:true, chkInsta:true, transport:0, parking:0, allowance:0},
+      {date:'2026-11-26', customer:'検証健太', area:'宮崎', sekou:C, moto:C, media:'ホームページ', payment:'クレジットカード', sales:33800, staff:'菅 良太', transport:1200, parking:0, allowance:0},
+      {date:'2026-12-01', customer:'模擬太郎', area:'宮崎', sekou:C, moto:C, media:'くらしのマーケット', payment:'NP後払い', sales:11000, staff:'菅 良太', chkLine:true},
+      {date:'2026-12-02', customer:'サンプル涼子', area:'宮崎', sekou:C, moto:C, media:'ミツモア', payment:'現金', sales:12000, staff:'菅 良太', chkReview:true, chkLine:true, chkInsta:true, transport:0, parking:0, allowance:0},
+      {date:'2026-12-02', customer:'練習健二', area:'宮崎', sekou:C, moto:'ACY', media:'ミツモア', payment:'クレジットカード', sales:10000, staff:'菅 良太', chkReview:true, chkLine:true, chkInsta:true, transport:0, parking:2000, allowance:0, memo:'利益マイナスの例'},
+      {date:'2026-12-03', customer:'関西見本', area:'関西', sekou:'タスカル', moto:'ありがとう', media:'ミツモア', payment:'現金', sales:16000, staff:'（タスカルスタッフ）'},
+      {date:'2026-12-03', customer:'未定ゆう', area:'宮崎', sekou:C, moto:C, media:'ミツモア', payment:'クレジットカード', sales:'', staff:'菅 良太', memo:'金額確認待ち（未入力の例）'},
+      {date:'2026-12-03', customer:'無料点検', area:'宮崎', sekou:C, moto:C, media:'ホームページ', payment:'その他', sales:0, staff:'菅 良太', transport:0, parking:0, allowance:0, memo:'0円の例（未入力とは別）'}
     ];
     var now = new Date().toISOString();
     var cases = rows.map(function(r, i){
@@ -425,7 +447,7 @@ var Store = (function(){
       return r;
     });
     var rules = Keiri.DEFAULT_RULES.map(function(r, i){ var x = JSON.parse(JSON.stringify(r)); x.id='r'+(i+1); x.createdAt=now; return x; });
-    return {cases:cases, rules:rules, history:[], settings:{cmStaff:['菅 良太']}};
+    return {cases:cases, rules:rules, history:[], settings:{cmStaff:['菅 良太'], noRewardStaff:['代表（本部）']}};
   }
   var mem = null; // 端末に保存できないときは、画面を開いている間だけ覚えておく
   function lsLoad(){ if (mem) return mem; try{ var d = JSON.parse(localStorage.getItem(LS)); if (d && d.cases) return (mem = d); }catch(e){} mem = demoData(); lsSave(mem); return mem; }
@@ -478,7 +500,7 @@ var Store = (function(){
 (function(){
   var K = Keiri, yen = K.yen;
   var D = {cases:[], rules:[], history:[], settings:{cmStaff:['菅 良太']}};
-  var state = {month: thisMonth(), store:'', media:'', area:''};
+  var state = {month: thisMonth(), biz:K.CM, store:'', media:'', area:''};
   var app = document.getElementById('app');
 
   function thisMonth(){ var d = new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
@@ -503,7 +525,8 @@ var Store = (function(){
 
   function monthBar(){
     return '<div class="monthbar"><button data-mon="-1" aria-label="前の月">‹</button>'+
-      '<div class="m">'+monthLabel(state.month)+'</div><button data-mon="1" aria-label="次の月">›</button></div>';
+      '<div class="m">'+monthLabel(state.month)+'</div><button data-mon="1" aria-label="次の月">›</button></div>'+
+      '<div class="seg">'+K.BIZ.concat(['']).map(function(b){ return '<button type="button" data-biz="'+esc(b)+'" class="'+(state.biz===b?'on':'')+'">'+(b||'すべて')+'</button>'; }).join('')+'</div>';
   }
   function filterBar(){
     var stores = K.STORES.slice(); D.cases.forEach(function(c){ [c.sekou,c.moto].forEach(function(s){ if (s && stores.indexOf(s)<0) stores.push(s); }); });
@@ -514,9 +537,10 @@ var Store = (function(){
   }
   function bindBars(rerender){
     app.querySelectorAll('[data-mon]').forEach(function(b){ b.onclick = function(){ state.month = shiftMonth(state.month, +b.dataset.mon); rerender(); }; });
+    app.querySelectorAll('[data-biz]').forEach(function(b){ b.onclick = function(){ state.biz = b.dataset.biz; rerender(); }; });
     app.querySelectorAll('[data-f]').forEach(function(s){ s.onchange = function(){ state[s.dataset.f] = s.value; rerender(); }; });
   }
-  function summary(){ return K.summarize(D.cases, D.rules, D.settings, {month:state.month, store:state.store, media:state.media, area:state.area}); }
+  function summary(){ return K.summarize(D.cases, D.rules, D.settings, {month:state.month, biz:state.biz, store:state.store, media:state.media, area:state.area}); }
 
   // 毎月のスケジュール（今日の日付で「今」の行を強調）
   var SCHEDULE = [
@@ -554,7 +578,7 @@ var Store = (function(){
       '<div class="kpis">'+
         kpi('施工件数', t.count+'件')+
         kpi('売上（お支払い総額）', yen(t.sales), 'main')+
-        kpi('クリーンモアの実入り', yen(t.cmIncome))+
+        kpi((state.biz||'自社')+'の実入り', yen(t.cmIncome))+
         kpi('利益', yen(t.profit), 'main'+sumCls(t.profit))+
         kpi('ポータル手数料', yen(t.fee))+
         kpi('スタッフ報酬', yen(t.reward))+
@@ -650,7 +674,7 @@ var Store = (function(){
 
   // ---------- 案件入力・編集 ----------
   function viewForm(id){
-    var c = id ? JSON.parse(JSON.stringify(findCase(id)||{})) : {date:new Date().toISOString().slice(0,10), area:'九州', sekou:K.CM, moto:K.CM, staff:(D.settings.cmStaff||[])[0]||'', checklist:{}};
+    var c = id ? JSON.parse(JSON.stringify(findCase(id)||{})) : {date:new Date().toISOString().slice(0,10), area:'宮崎', sekou:K.CM, moto:K.CM, staff:(D.settings.cmStaff||[])[0]||'', checklist:{}};
     if (id && !c.id){ app.innerHTML = '<div class="card">案件が見つかりません。</div>'; return; }
     function v(k){ return esc(c[k]===undefined||c[k]===null?'':c[k]); }
     function money(k, label, note){ return '<label class="f"><span>'+label+'</span><input type="text" inputmode="numeric" name="'+k+'" value="'+v(k)+'" placeholder="未入力">'+(note?'<small>'+note+'</small>':'')+'</label>'; }
@@ -658,6 +682,7 @@ var Store = (function(){
     app.innerHTML = '<form class="card" id="f" autocomplete="off"><h2>'+(id?'案件を編集':'案件を入力')+'</h2>'+
       '<div class="row2"><label class="f"><span>施工日 *</span><input type="date" name="date" required value="'+v('date')+'"></label>'+
       '<label class="f"><span>地域</span><select name="area">'+opts(K.AREAS, c.area)+'</select></label></div>'+
+      '<label class="f"><span>事業（会社）</span><select name="biz"><option value="auto">自動（宮崎・長崎＝クリーンモア、ほか＝ありがとう）</option>'+opts(K.BIZ, c.biz)+'</select></label>'+
       '<label class="f"><span>お客様名</span><input type="text" name="customer" value="'+v('customer')+'"></label>'+
       '<div class="row2"><label class="f"><span>施工店（作業した店）</span><input type="text" name="sekou" list="dl-store" value="'+v('sekou')+'"></label>'+
       '<label class="f"><span>案件元（集客した店）</span><input type="text" name="moto" list="dl-store" value="'+v('moto')+'"></label></div>'+
@@ -676,24 +701,24 @@ var Store = (function(){
       '<label class="f"><span>お金を受け取った人</span><select name="receiver">'+
         '<option value="auto" id="autorec">自動判定（'+esc(K.receiver(Object.assign({}, c, {receiver:''}), D.settings))+'）</option>'+
         opts(['クリーンモア','スタッフ（現金）','スタッフ口座','他社'], c.receiver)+'</select>'+
-        '<small>現金はスタッフ受取、宮崎（九州）のくらしのマーケットは菅さんの口座、として自動判定します</small></label>'+
+        '<small>現金はスタッフ受取、宮崎のくらしのマーケットは菅さんの口座、として自動判定します</small></label>'+
       '<div class="row2"><label class="f"><span>スタッフ受取分の精算</span><select name="settle">'+opts(['未精算','精算済'], c.settle||'未精算')+'</select></label>'+
       '<label class="f"><span>入金確認</span><select name="deposit">'+opts(['未確認','確認済'], c.deposit||'未確認')+'</select></label></div>'+
       '<details'+((c.feeOverride||c.shareOverride||c.rewardOverride)?' open':'')+'><summary><b>個別条件（ある場合のみ）</b></summary>'+
         money('feeOverride','ポータルサイト手数料（金額を直接入力）','入れるとルールより優先')+
-        '<label class="f"><span>クリーンモアの取り分（%）</span><input type="text" inputmode="decimal" name="shareOverride" value="'+v('shareOverride')+'" placeholder="未入力"><small>他社間の分配率を個別に決めた場合</small></label>'+
+        '<label class="f"><span>自社の取り分（%）</span><input type="text" inputmode="decimal" name="shareOverride" value="'+v('shareOverride')+'" placeholder="未入力"><small>他社間の分配率を個別に決めた場合</small></label>'+
         money('rewardOverride','スタッフ報酬（スプレッドシートの金額）','入れるとスプレッドシートの金額を優先し、自動計算との差を表示')+
       '</details>'+
       '<label class="f"><span>備考（金額変更の理由など）</span><textarea name="memo">'+v('memo')+'</textarea></label>'+
       '<div id="ferr"></div>'+
       '<div class="actions"><button class="primary" type="submit">保存する</button>'+
       '<button type="button" id="cancel">やめる</button>'+(id?'<button type="button" class="danger" id="del">削除</button>':'')+'</div>'+
-      datalist('dl-store', stores)+datalist('dl-staff', D.settings.cmStaff||[])+'</form>';
+      datalist('dl-store', stores)+datalist('dl-staff', (D.settings.cmStaff||[]).concat(D.settings.noRewardStaff||['代表（本部）']))+'</form>';
 
     var f = document.getElementById('f');
     f.addEventListener('change', function(){
       var fd = new FormData(f), tmp = {};
-      ['area','sekou','moto','media','payment','staff'].forEach(function(k){ tmp[k] = (fd.get(k)||'').trim(); });
+      ['area','biz','sekou','moto','media','payment','staff'].forEach(function(k){ tmp[k] = (fd.get(k)||'').trim(); });
       document.getElementById('autorec').textContent = '自動判定（'+K.receiver(tmp, D.settings)+'）';
     });
     document.getElementById('cancel').onclick = function(){ history.back(); };
@@ -704,7 +729,7 @@ var Store = (function(){
     f.onsubmit = function(e){
       e.preventDefault();
       var fd = new FormData(f), errs = [];
-      ['date','area','customer','sekou','moto','media','payment','staff','receiver','settle','deposit','memo'].forEach(function(k){ c[k] = (fd.get(k)||'').trim(); });
+      ['date','area','biz','customer','sekou','moto','media','payment','staff','receiver','settle','deposit','memo'].forEach(function(k){ c[k] = (fd.get(k)||'').trim(); });
       ['sales','upsell','transport','parking','allowance','feeOverride','shareOverride','rewardOverride'].forEach(function(k){
         var raw = (fd.get(k)||'').trim();
         if (raw===''){ c[k]=''; return; }

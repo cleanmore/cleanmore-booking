@@ -132,7 +132,7 @@ test('未入力と0円を区別する', () => {
 });
 
 test('手数料率が登録されていない媒体は推測せず「計算不可」', () => {
-  const r = calc({ date: '2026-12-03', media: 'おうちにプロ', sales: 10000 });
+  const r = calc({ date: '2026-12-03', media: 'その他', sales: 10000 });
   assert.strictEqual(r.cmIncome, null);
   assert.ok(r.warnings.some(w => w.msg.includes('未登録')));
 });
@@ -167,6 +167,33 @@ test('受け取った人：現金はスタッフ、九州のくらしのマー�
   assert.strictEqual(K.receiver(Object.assign({}, base, { payment: '現金', media: 'ミツモア' }), settings), 'スタッフ（現金）');
   assert.strictEqual(K.receiver(Object.assign({}, base, { payment: 'クレジットカード', media: 'くらしのマーケット' }), settings), 'スタッフ口座');
   assert.strictEqual(K.receiver(Object.assign({}, base, { payment: 'クレジットカード', media: 'ミツモア' }), settings), 'クリーンモア');
+});
+
+test('長崎：おうちにプロ25%、代表（本部）担当なので報酬なし・警告なし', () => {
+  const r = calc({ date: '2026-12-03', area: '長崎', media: 'おうちにプロ', sales: 12000, staff: '代表（本部）' });
+  assert.strictEqual(r.fee, 3000);
+  assert.strictEqual(r.reward, 0);
+  assert.strictEqual(r.profit, 9000);
+  assert.ok(!r.warnings.some(w => w.msg.includes('報酬対象')));
+  assert.strictEqual(K.receiver({ area: '長崎', sekou: CM, moto: CM, payment: '現金', staff: '代表（本部）' }, settings), CM);
+});
+
+test('長崎のユアマイスター（業務委託料）は手数料なしでそのまま実入り', () => {
+  const r = calc({ date: '2026-12-03', area: '長崎', media: 'ユアマイスター', sales: 9000, staff: '代表（本部）' });
+  assert.strictEqual(r.cmIncome, 9000);
+});
+
+test('宮崎・長崎はクリーンモア、それ以外の地域は「ありがとう」に分けて集計', () => {
+  const cs = [
+    Object.assign({}, base, { id: '1', date: '2026-12-01', area: '宮崎', customer: 'あ', media: 'ホームページ', sales: 1000 }),
+    Object.assign({}, base, { id: '2', date: '2026-12-01', area: '長崎', customer: 'い', media: 'ホームページ', sales: 2000, staff: '代表（本部）' }),
+    Object.assign({}, base, { id: '3', date: '2026-12-02', area: '関東', customer: 'う', media: 'ミツモア', sekou: 'ACY', moto: 'ありがとう', staff: 'x', sales: 10000 }),
+  ];
+  assert.strictEqual(K.summarize(cs, rules, settings, { month: '2026-12', biz: CM }).sales, 3000);
+  const ar = K.summarize(cs, rules, settings, { month: '2026-12', biz: 'ありがとう' });
+  assert.strictEqual(ar.sales, 10000);
+  assert.strictEqual(ar.rows[0].r.type, 'cm-moto'); // ありがとうが案件元、ACYが施工元60%
+  assert.strictEqual(ar.rows[0].r.cmIncome, 10000 - 2500 - 6000);
 });
 
 console.log('\nすべて成功：' + n + '件');
