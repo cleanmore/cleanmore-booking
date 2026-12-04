@@ -26,8 +26,8 @@ test('ミツモア：2026/11/30施工は22%、12/1施工は25%', () => {
   assert.strictEqual(b.fee, 2500);
 });
 
-test('くらしのマーケット20%、ホームページ0%、ユアマイスターは引かない', () => {
-  assert.strictEqual(calc({ date: '2026-12-01', media: 'くらしのマーケット', sales: 10000 }).fee, 2000);
+test('くらしのマーケット20%（菅さん以外の担当）、ホームページ0%、ユアマイスターは引かない', () => {
+  assert.strictEqual(calc({ date: '2026-12-01', media: 'くらしのマーケット', staff: '', sales: 10000 }).fee, 2000);
   assert.strictEqual(calc({ date: '2026-12-01', media: 'ホームページ', sales: 10000 }).fee, 0);
   assert.strictEqual(calc({ date: '2026-12-01', media: 'ユアマイスター', sales: 6837 }).fee, 0);
 });
@@ -46,16 +46,28 @@ test('報酬：スプレッドシート9月分と一致（3件合計 15,263円�
   assert.strictEqual(s.reward, 15263);
 });
 
-test('報酬：3つ達成で売上の41.25%、0個で33%', () => {
-  assert.strictEqual(calc({ date: '2026-12-01', media: 'くらしのマーケット', sales: 10000, chkReview: true, chkLine: true, chkInsta: true }).reward, 4125);
-  assert.strictEqual(Math.round(calc({ date: '2026-12-01', media: 'くらしのマーケット', sales: 10000 }).reward), 3300);
+test('報酬：手数料を引く前の売上が基準。3つ達成で売上の41.25%、0個で33%', () => {
+  assert.strictEqual(calc({ date: '2026-12-01', media: 'ミツモア', sales: 10000, chkReview: true, chkLine: true, chkInsta: true }).reward, 4125);
+  assert.strictEqual(Math.round(calc({ date: '2026-12-01', media: 'ミツモア', sales: 10000 }).reward), 3300);
 });
 
 test('報酬：ホームページ案件は60%、アップセルは100%', () => {
   assert.strictEqual(calc({ date: '2026-12-01', media: 'ホームページ', sales: 33800 }).reward, 20280);
-  // 25,000円のうちアップセル4,000円・LINEのみ → 21,000×55%×65% + 4,000
+  assert.strictEqual(calc({ date: '2026-12-01', media: 'ホームページ', sales: 13800, upsell: 3800 }).reward, 6000 + 3800);
+});
+
+test('報酬：ミツモアのアップセルは手数料を引いた残りを支給', () => {
+  // 25,000円のうちアップセル4,000円・LINEのみ・12月（手数料25%）→ 21,000×55%×65% + 4,000×75%
   const r = calc({ date: '2026-12-01', media: 'ミツモア', sales: 25000, upsell: 4000, chkLine: true });
-  assert.strictEqual(Math.round(r.reward), Math.round(21000 * 0.55 * 0.65 + 4000));
+  assert.strictEqual(Math.round(r.reward), Math.round(21000 * 0.55 * 0.65 + 3000)); // 10,508円
+});
+
+test('宮崎くらしのマーケット：菅さん70%、手数料は菅さん負担、アップセル100%', () => {
+  const r = calc({ date: '2026-12-01', media: 'くらしのマーケット', sales: 10000, upsell: 2000, chkLine: true });
+  assert.strictEqual(r.fee, 0);
+  assert.strictEqual(r.reward, 8000 * 0.7 + 2000);
+  assert.strictEqual(r.cmIncome, 10000);
+  assert.strictEqual(r.profit, 2400); // 売上の残り30%（アップセル除く）
 });
 
 test('報酬：スプレッドシートの金額を入れたらそちらを優先し、差を警告', () => {
@@ -64,35 +76,43 @@ test('報酬：スプレッドシートの金額を入れたらそちらを優�
   assert.ok(r.warnings.some(w => w.msg.includes('スプレッドシート')));
 });
 
-test('他社間：クリーンモア施工・他社案件元は60%を受け取る（手数料差引後）', () => {
-  const r = calc({ date: '2026-11-15', media: 'くらしのマーケット', moto: '笑がお吉日', sales: 10000 });
+test('他社間：クリーンモア施工・他社案件元は売上の60%（手数料は案件元が負担）', () => {
+  const r = calc({ date: '2026-12-15', media: 'ミツモア', moto: '笑がお吉日', sales: 10000 });
   assert.strictEqual(r.type, 'cm-sekou');
-  assert.strictEqual(r.cmIncome, 4800); // (10000-2000)×60%
+  assert.strictEqual(r.fee, 0);
+  assert.strictEqual(r.cmIncome, 6000);
+  assert.strictEqual(r.reward, 3300); // 報酬は売上全額が基準
+});
+
+test('手数料率が未登録の媒体でも、他社が案件元なら計算できる（手数料は案件元負担）', () => {
+  const r = calc({ date: '2026-11-15', media: 'おうちにプロ', moto: 'ACY', sales: 10000 });
+  assert.strictEqual(r.cmIncome, 6000);
 });
 
 test('他社間：クリーンモア案件元・他社施工は施工元へ60%を払い、手数料はクリーンモア負担', () => {
   const r = calc({ date: '2026-12-05', media: 'ミツモア', sekou: 'タスカル', staff: '他社スタッフ', sales: 10000 });
   assert.strictEqual(r.type, 'cm-moto');
   assert.strictEqual(r.fee, 2500);
-  assert.strictEqual(r.partnerAmt, 4500); // (10000-2500)×60%
-  assert.strictEqual(r.cmIncome, 3000);
+  assert.strictEqual(r.partnerAmt, 6000); // 売上×60%
+  assert.strictEqual(r.cmIncome, 1500); // 10000-2500-6000
   assert.strictEqual(r.reward, 0); // 他社スタッフには報酬を払わない
 });
 
-test('他社間：ユアマイスターは50%ずつ', () => {
-  const r = calc({ date: '2026-11-20', media: 'ユアマイスター', moto: '笑がお吉日', sales: 6837 });
+test('他社間：ユアマイスターは5:5、スタッフには売上の約4割', () => {
+  const r = calc({ date: '2026-11-20', media: 'ユアマイスター', moto: '笑がお吉日', sales: 6837, chkReview: true, chkLine: true, chkInsta: true });
   assert.strictEqual(r.cmIncome, 3419);
+  assert.strictEqual(Math.round(r.reward), Math.round(6837 * 0.4125));
 });
 
-test('ACY：クリーンモア施工のACY案件は手数料を引かずに60%', () => {
+test('ACY：クリーンモア施工のACY案件は手数料を引かずに売上の60%', () => {
   const r = calc({ date: '2026-12-02', media: 'ミツモア', moto: 'ACY', sales: 10000 });
   assert.strictEqual(r.cmIncome, 6000);
 });
 
-test('ACY：クリーンモア案件元・ACY施工でもクリーンモア60%・ACY40%', () => {
+test('ACY：クリーンモア案件元・ACY施工なら、ACYが施工元60%', () => {
   const r = calc({ date: '2026-12-02', media: 'ミツモア', sekou: 'ACY', staff: 'ACYスタッフ', sales: 10000 });
-  assert.strictEqual(r.partnerAmt, 3000); // (10000-2500)×40%
-  assert.strictEqual(r.cmIncome, 4500);
+  assert.strictEqual(r.partnerAmt, 6000);
+  assert.strictEqual(r.cmIncome, 1500);
 });
 
 test('利益がマイナスの案件は警告', () => {
@@ -118,11 +138,11 @@ test('手数料率が登録されていない媒体は推測せず「計算不�
 });
 
 test('ルールを追加しても、開始日より前の月の計算は変わらない', () => {
-  const c = { date: '2026-11-10', media: 'くらしのマーケット', sales: 10000 };
+  const c = { date: '2026-11-10', media: 'くらしのマーケット', staff: '', sales: 10000 };
   const before = calc(c).fee;
   const newRules = rules.concat([{ id: 'n', key: 'fee.くらしのマーケット', value: 0.3, from: '2027-01-01', createdAt: '2026-12-04' }]);
   assert.strictEqual(calc(c, newRules).fee, before);
-  assert.strictEqual(calc({ date: '2027-01-05', media: 'くらしのマーケット', sales: 10000 }, newRules).fee, 3000);
+  assert.strictEqual(calc({ date: '2027-01-05', media: 'くらしのマーケット', staff: '', sales: 10000 }, newRules).fee, 3000);
 });
 
 test('二重計上の疑い（同じ日・お客様・金額）を警告', () => {

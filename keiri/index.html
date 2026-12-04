@@ -146,18 +146,17 @@ var Keiri = (function(){
     {key:'reward.base', value:0.60, from:'2000-01-01', memo:'歩合の基本（チェック0個）'},
     {key:'reward.perCheck', value:0.05, from:'2000-01-01', memo:'口コミ・LINE・インスタ 1つ達成ごとに歩合に加算（3つで75%＝売上の41.25%）'},
     {key:'reward.hp', value:0.60, from:'2000-01-01', memo:'ホームページ案件は売上の60%'},
-    {key:'reward.upsell', value:1.00, from:'2000-01-01', memo:'アップセル分は100%支給'},
-    {key:'split.sekou', value:0.60, from:'2000-01-01', memo:'他社間：施工元の取り分（案件元は残り）'},
+    {key:'reward.upsell', value:1.00, from:'2000-01-01', memo:'アップセル分は100%支給（ミツモアなどクリーンモアが手数料を払う媒体は、アップセルからも手数料を引いた残りを支給）'},
+    {key:'reward.kurama', value:0.70, from:'2000-01-01', memo:'宮崎のくらしのマーケット：売上の70%（手数料は菅さん負担なので、クリーンモアは手数料を払わない）'},
+    {key:'split.sekou', value:0.60, from:'2000-01-01', memo:'他社間：施工元60%・案件元40%（ACYなどグループ店舗すべて同じ）。手数料は案件元が払い、施工元の取り分からは引かない'},
     {key:'split.yourmeister', value:0.50, from:'2000-01-01', memo:'ユアマイスターの他社間案件は50%ずつ'},
-    {key:'split.acyCm', value:0.60, from:'2000-01-01', memo:'ACY案件：クリーンモア60%・ACY40%（要確認：施工元に関係なく？）', pending:true},
-    {key:'split.feeDeduct', value:1, from:'2000-01-01', memo:'他社間の分配は手数料を引いた後の金額で計算（1=引く/0=引かない）。ただしクリーンモア施工のACY案件は引かない（要確認）', pending:true}
   ];
 
   var RULE_LABELS = {
     'reward.honbu':'本部経費率', 'reward.base':'基本歩合', 'reward.perCheck':'チェック1つの加算',
     'reward.hp':'ホームページ案件の報酬率', 'reward.upsell':'アップセルの報酬率',
     'split.sekou':'他社間：施工元の取り分', 'split.yourmeister':'ユアマイスター他社間の取り分',
-    'split.acyCm':'ACY案件：クリーンモアの取り分', 'split.feeDeduct':'他社間：手数料を引いてから分ける'
+    'reward.kurama':'宮崎くらしのマーケットの報酬率'
   };
   function ruleLabel(key){
     if (RULE_LABELS[key]) return RULE_LABELS[key];
@@ -210,69 +209,61 @@ var Keiri = (function(){
     }
     if (U > S) out.warnings.push({lv:'bad', msg:'アップセル分が売上を超えています'});
 
-    // ---- 手数料 ----
-    var feeTotal = null, feeRate = null;
-    var feeOv = num(c.feeOverride);
-    if (feeOv!==null){
-      feeTotal = feeOv;
-    } else {
-      var fr = use('fee.'+(c.media||''));
-      if (fr){ feeRate = Number(fr.value); feeTotal = Math.round(S*feeRate); }
+    var staffIsCm = isCmStaff(c.staff, settings) && cmSekou;
+    // 宮崎のくらしのマーケット（クリーンモアの案件・菅さん担当）は手数料を菅さんが負担
+    var kurama = out.type==='self' && c.media==='くらしのマーケット' && staffIsCm;
+
+    // ---- 手数料（案件元が払う。施工元は関係なし） ----
+    var feeOv = num(c.feeOverride), cmFee = 0, feeRate = 0, feeKnown = true;
+    var cmPaysFee = (out.type==='self' || out.type==='cm-moto') && !kurama;
+    if (cmPaysFee){
+      if (feeOv!==null){ cmFee = feeOv; feeRate = S ? feeOv/S : 0; }
+      else {
+        var fr = use('fee.'+(c.media||''));
+        if (fr){ feeRate = Number(fr.value); cmFee = Math.round(S*feeRate); }
+        else { feeKnown = false; out.ok = false; out.warnings.push({lv:'warn', msg:'媒体「'+(c.media||'未選択')+'」の手数料率が未登録です（推測で計算しません）'}); }
+      }
     }
-    // ---- 他社間の分け方 ----
+
+    // ---- 他社間の分け方（売上そのものを施工元60%・案件元40%で分ける） ----
     var cmShare = null, shareWhy = '';
     var shareOv = num(c.shareOverride);
-    if (shareOv!==null){ cmShare = shareOv/100; shareWhy='個別条件（手入力）'; }
-    else if (out.type==='cm-moto' || out.type==='cm-sekou'){
-      if (out.partner===ACY){ var a = use('split.acyCm'); cmShare = a?Number(a.value):null; shareWhy='ACY案件のルール'; }
-      else if (c.media==='ユアマイスター'){ var y = use('split.yourmeister'); cmShare = y?Number(y.value):null; shareWhy='ユアマイスター他社間のルール'; }
+    if (out.type==='cm-moto' || out.type==='cm-sekou'){
+      if (shareOv!==null){ cmShare = shareOv/100; shareWhy='個別条件（手入力）'; }
+      else if (c.media==='ユアマイスター'){ var y = use('split.yourmeister'); cmShare = y?Number(y.value):null; shareWhy='ユアマイスターは5:5'; }
       else { var sk = use('split.sekou'); if (sk){ cmShare = out.type==='cm-sekou' ? Number(sk.value) : 1-Number(sk.value); }
         shareWhy = out.type==='cm-sekou' ? 'クリーンモアが施工元' : 'クリーンモアが案件元'; }
+      if (cmShare===null){ out.ok=false; out.warnings.push({lv:'warn', msg:'他社間の分配率が決まっていません'}); }
     }
 
-    var cmIncome = null, partnerAmt = null, cmFee = 0;
-    if (out.type==='self'){
-      if (feeTotal===null){ out.ok=false; out.warnings.push({lv:'warn', msg:'媒体「'+(c.media||'未選択')+'」の手数料率が未登録です（推測で計算しません）'}); }
-      else { cmFee = feeTotal; cmIncome = S - feeTotal; }
-      out.steps.push({l:'売上（お客様のお支払い総額）', v:S, why: c.media==='ユアマイスター'?'ユアマイスターは手数料差引後の金額':''});
-      if (feeOv!==null) out.steps.push({l:'ポータルサイト手数料（個別入力）', v:-feeOv, why:'案件ごとの個別条件を優先'});
-      else if (feeTotal!==null) out.steps.push({l:'ポータルサイト手数料', v:-feeTotal, why: c.media+' '+pct(feeRate)+'（'+ruleFrom(out.used,'fee.'+c.media)+'）'});
-    } else if (out.type==='cm-moto' || out.type==='cm-sekou'){
-      var deduct;
-      if (out.type==='cm-sekou' && out.partner===ACY) deduct = false; // クリーンモア施工のACY案件は手数料を差し引かない
-      else { var deductRule = use('split.feeDeduct'); deduct = deductRule ? Number(deductRule.value)===1 : true; }
-      if (feeTotal===null && (deduct || out.type==='cm-moto')){
-        out.ok=false; out.warnings.push({lv:'warn', msg:'媒体「'+(c.media||'未選択')+'」の手数料率が未登録です（推測で計算しません）'});
+    var cmIncome = null, partnerAmt = null;
+    out.steps.push({l:'売上（お客様のお支払い総額）', v:S, why: c.media==='ユアマイスター'?'ユアマイスターは手数料差引後（業務委託料はそのまま）の金額':''});
+    if (out.ok && out.type!=='none'){
+      if (out.type==='self'){
+        cmIncome = S - cmFee;
+      } else if (out.type==='cm-moto'){
+        partnerAmt = Math.round(S*(1-cmShare));
+        cmIncome = S - cmFee - partnerAmt;
+        out.steps.push({l:'施工元（'+out.partner+'）の取り分', v:-partnerAmt, why:shareWhy+'：売上×施工元 '+pct(1-cmShare)});
+      } else {
+        cmIncome = Math.round(S*cmShare);
+        partnerAmt = S - cmIncome;
+        out.steps.push({l:'案件元（'+out.partner+'）の取り分', v:-partnerAmt, why:shareWhy+'：売上×案件元 '+pct(1-cmShare)+'（手数料は案件元が負担）'});
       }
-      if (cmShare===null){ out.ok=false; out.warnings.push({lv:'warn', msg:'他社間の分配率が決まっていません'}); }
-      if (out.ok){
-        var base = deduct ? S - feeTotal : S;
-        out.steps.push({l:'売上（お客様のお支払い総額）', v:S, why:''});
-        if (deduct) out.steps.push({l:'手数料を引いた分配の元', v:base, why:(feeOv!==null?'個別入力の手数料':c.media+' '+pct(feeRate))+' を差し引き'});
-        else out.steps.push({l:'分配の元（手数料を引かない）', v:base, why: out.partner===ACY && out.type==='cm-sekou' ? 'クリーンモア施工のACY案件は手数料を差し引かない' : 'ルール設定により'});
-        if (out.type==='cm-moto'){
-          cmFee = feeTotal || 0;
-          partnerAmt = Math.round(base*(1-cmShare));
-          cmIncome = S - cmFee - partnerAmt;
-          out.steps.push({l:'ポータルサイト手数料（クリーンモア負担）', v:-cmFee, why:'案件元がクリーンモアのため'});
-          out.steps.push({l:'施工元（'+out.partner+'）へ支払う分', v:-partnerAmt, why:shareWhy+'：施工元 '+pct(1-cmShare)});
-        } else {
-          cmIncome = Math.round(base*cmShare);
-          partnerAmt = S - cmIncome;
-          out.steps.push({l:'クリーンモアの取り分', v:cmIncome, why:shareWhy+'：'+pct(cmShare)+'（案件元 '+out.partner+' から受け取る）'});
-        }
-      }
+      if (cmPaysFee) out.steps.push(feeOv!==null ? {l:'ポータルサイト手数料（個別入力）', v:-cmFee, why:'案件ごとの個別条件を優先'}
+        : {l:'ポータルサイト手数料', v:-cmFee, why:(c.media||'')+' '+pct(feeRate)+'（'+ruleFrom(out.used,'fee.'+c.media)+'）'+(out.type==='cm-moto'?'・案件元のクリーンモアが負担':'')});
+      if (kurama) out.steps.push({l:'ポータルサイト手数料', v:0, why:'宮崎のくらしのマーケットは手数料を菅さんが負担'});
     }
-    out.fee = cmFee; out.feeTotal = feeTotal; out.cmShare = cmShare; out.partnerAmt = partnerAmt; out.cmIncome = cmIncome;
+    out.fee = cmFee; out.cmShare = cmShare; out.partnerAmt = partnerAmt; out.cmIncome = cmIncome; out.kurama = kurama;
     if (cmIncome!==null) out.steps.push({l:'クリーンモアの実入り', v:cmIncome, why:'', strong:true});
 
-    // ---- スタッフ報酬 ----
+    // ---- スタッフ報酬（手数料を引く前の売上が基準） ----
     var reward = 0, rewardAuto = 0;
-    var staffIsCm = isCmStaff(c.staff, settings) && cmSekou;
-    if (staffIsCm){
+    if (staffIsCm && feeKnown){
       var n = (c.chkReview?1:0)+(c.chkLine?1:0)+(c.chkInsta?1:0);
       var rate, why;
-      if (c.media==='ホームページ'){ var h = use('reward.hp'); rate = Number(h.value); why='ホームページ案件 '+pct(rate); }
+      if (kurama){ var kr = use('reward.kurama'); rate = Number(kr.value); why='宮崎くらしのマーケット '+pct(rate)+'（手数料は菅さん負担）'; }
+      else if (c.media==='ホームページ'){ var h = use('reward.hp'); rate = Number(h.value); why='ホームページ案件 '+pct(rate); }
       else {
         var hb = use('reward.honbu'), bs = use('reward.base'), pc = use('reward.perCheck');
         var ayu = Number(bs.value) + Number(pc.value)*n;
@@ -280,8 +271,11 @@ var Keiri = (function(){
         why = '売上×(1−本部経費'+pct(hb.value)+')×歩合'+pct(ayu)+'（チェック'+n+'/3）＝'+pct(rate,2);
       }
       var up = use('reward.upsell');
-      rewardAuto = (S-U)*rate + U*Number(up.value);
-      if (U>0) why += '／アップセル'+yen(U)+'は'+pct(up.value);
+      // アップセル：クリーンモアが手数料を払う媒体（ミツモアなど）は手数料を引いた残りを支給
+      var upFee = (out.type==='self' && cmPaysFee) ? feeRate : 0;
+      var upPay = U*Number(up.value)*(1-upFee);
+      rewardAuto = (S-U)*rate + upPay;
+      if (U>0) why += '／アップセル'+yen(U)+(upFee?'から手数料'+pct(upFee,2)+'を引いた '+yen(upPay):'は'+pct(up.value)+'支給');
       var rOv = num(c.rewardOverride);
       if (rOv!==null){
         reward = rOv;
@@ -291,7 +285,7 @@ var Keiri = (function(){
         reward = rewardAuto;
         out.steps.push({l:'スタッフ報酬（'+c.staff+'）', v:-rewardAuto, why:why});
       }
-    } else if (!isBlank(c.staff) && cmSekou){
+    } else if (!isBlank(c.staff) && cmSekou && !staffIsCm){
       out.warnings.push({lv:'warn', msg:'担当「'+c.staff+'」はクリーンモアの報酬対象に登録されていません'});
     }
     out.reward = reward; out.rewardAuto = rewardAuto; out.staffIsCm = staffIsCm;
@@ -398,7 +392,7 @@ if (typeof module!=='undefined') module.exports = Keiri;
 <script>
 var Store = (function(){
   var onGas = typeof google!=='undefined' && google.script && google.script.run;
-  var LS = 'cleanmore-keiri-demo-v1';
+  var LS = 'cleanmore-keiri-demo-v2';
 
   function gasCall(fn, arg){
     return new Promise(function(res, rej){
@@ -411,7 +405,7 @@ var Store = (function(){
     var C = Keiri.CM;
     var rows = [
       {date:'2026-11-03', customer:'テスト一郎', area:'九州', sekou:C, moto:C, media:'ミツモア', payment:'クレジットカード', sales:20000, staff:'菅 良太', chkReview:true, chkLine:true, chkInsta:true, transport:0, parking:0, allowance:0},
-      {date:'2026-11-05', customer:'架空花子', area:'九州', sekou:C, moto:C, media:'くらしのマーケット', payment:'クレジットカード', sales:13000, staff:'菅 良太', chkReview:false, chkLine:true, chkInsta:true, transport:0, parking:500, allowance:0},
+      {date:'2026-11-05', customer:'架空花子', area:'九州', sekou:C, moto:C, media:'くらしのマーケット', payment:'クレジットカード', sales:13000, upsell:2000, staff:'菅 良太', chkReview:false, chkLine:true, chkInsta:true, transport:0, parking:500, allowance:0},
       {date:'2026-11-08', customer:'見本次郎', area:'九州', sekou:C, moto:C, media:'ミツモア', payment:'現金', sales:25000, upsell:4000, staff:'菅 良太', chkLine:true, transport:0, parking:0, allowance:0},
       {date:'2026-11-10', customer:'例題三郎', area:'関東', sekou:'ACY', moto:C, media:'ミツモア', payment:'クレジットカード', sales:11500, staff:'（ACYスタッフ）'},
       {date:'2026-11-15', customer:'仮名さくら', area:'九州', sekou:C, moto:'ACY', media:'おうちにプロ', payment:'クレジットカード', sales:10000, staff:'菅 良太', chkLine:true, chkInsta:true, transport:0, parking:0, allowance:0},
@@ -616,7 +610,7 @@ var Store = (function(){
       '<div class="card calc"><h2>計算の内訳（根拠）</h2>'+
         (r.steps.length ? r.steps.map(function(s){ return '<div class="ln"><span>'+(s.strong?'<b>'+esc(s.l)+'</b>':esc(s.l))+'</span><b style="'+(s.v<0&&s.strong?'color:var(--bad)':'')+'">'+yen(s.v)+'</b></div>'+(s.why?'<div class="why">'+esc(s.why)+'</div>':''); }).join('') : '<p class="muted">売上が未入力のため計算していません。</p>')+
         (r.expMissing && r.expMissing.length ? '<p class="muted">未入力：'+r.expMissing.join('・')+'（0円として計算。発生していなければ0を入力してください）</p>':'')+
-        '<p class="muted">使ったルール：'+r.used.map(function(u){ return esc(K.ruleLabel(u.key))+' '+(u.key==='split.feeDeduct'?(u.value?'引く':'引かない'):K.pct(u.value,2))+'（'+(u.from==='2000-01-01'?'基本':u.from+'〜')+'）'; }).filter(function(v,i,a){ return a.indexOf(v)===i; }).join('、')+'</p></div>'+
+        '<p class="muted">使ったルール：'+r.used.map(function(u){ return esc(K.ruleLabel(u.key))+' '+K.pct(u.value,2)+'（'+(u.from==='2000-01-01'?'基本':u.from+'〜')+'）'; }).filter(function(v,i,a){ return a.indexOf(v)===i; }).join('、')+'</p></div>'+
       '<div class="card"><h2>案件チェックリスト（'+cl.done+'/'+cl.total+'）</h2><div class="progress"><i style="width:'+(cl.total?cl.done/cl.total*100:100)+'%"></i></div>'+
         cl.items.map(function(it){ return checklistRow(c, it); }).join('')+'</div>';
     bindChecklist(function(){ viewCase(id); });
@@ -737,7 +731,7 @@ var Store = (function(){
     D.rules.filter(function(r){ return !r.deleted; }).forEach(function(r){ (groups[r.key] = groups[r.key]||[]).push(r); });
     var today = new Date().toISOString().slice(0,10);
     var keys = Object.keys(groups).sort();
-    function val(key, v){ return key==='split.feeDeduct' ? (Number(v)?'引く':'引かない') : K.pct(v,2); }
+    function val(key, v){ return K.pct(v,2); }
     app.innerHTML =
       '<div class="card"><h2>経理ルール</h2><p class="muted">ルールは「いつの施工分から使うか（適用開始日）」つきで追加します。新しいルールを追加しても、開始日より前の案件の計算は変わりません。</p>'+
       keys.map(function(k){
@@ -750,7 +744,7 @@ var Store = (function(){
       '<form class="card" id="rf"><h2>ルールを追加・変更する</h2>'+
         '<label class="f"><span>項目</span><select name="key">'+keys.map(function(k){ return '<option value="'+esc(k)+'">'+esc(K.ruleLabel(k))+'</option>'; }).join('')+'<option value="__new">（新しい媒体の手数料率）</option></select></label>'+
         '<label class="f hidden" id="newmedia"><span>媒体名</span><input type="text" name="media" placeholder="例：おうちにプロ"></label>'+
-        '<div class="row2"><label class="f"><span>値（%で入力。手数料引く/引かないは 1/0）</span><input type="text" inputmode="decimal" name="value" required></label>'+
+        '<div class="row2"><label class="f"><span>値（%で入力）</span><input type="text" inputmode="decimal" name="value" required></label>'+
         '<label class="f"><span>適用開始日（この施工日から）</span><input type="date" name="from" required value="'+today+'"></label></div>'+
         '<label class="f"><span>理由・メモ</span><input type="text" name="memo" placeholder="例：代表の指示（12/4）"></label>'+
         '<div class="actions"><button class="primary" type="submit">追加する</button></div></form>'+
@@ -766,8 +760,8 @@ var Store = (function(){
       if (key==='fee.'){ toast('媒体名を入れてください'); return; }
       var n = Number(String(rf.value.value).replace(/[%％\s]/g,''));
       if (isNaN(n) || n<0){ toast('値を確認してください'); return; }
-      var value = key==='split.feeDeduct' ? (n?1:0) : n/100;
-      var label = K.ruleLabel(key)+'：'+(key==='split.feeDeduct'?(value?'引く':'引かない'):K.pct(value,2))+'（'+rf.from.value+' 施工分から）';
+      var value = n/100;
+      var label = K.ruleLabel(key)+'：'+K.pct(value,2)+'（'+rf.from.value+' 施工分から）';
       ask(label+'\n\nこのルールを追加しますか？　開始日より前の案件の計算は変わりません。').then(function(ok){ if (!ok) return;
       Store.saveRule({id:'r'+Date.now().toString(36), key:key, value:value, from:rf.from.value, memo:rf.memo.value.trim()}).then(reload).then(function(){ toast('ルールを追加しました'); viewRules(); }); });
     };
