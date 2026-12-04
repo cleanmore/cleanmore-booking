@@ -86,6 +86,7 @@ th{font-size:12px;color:var(--sub);font-weight:600}
 .sched li.now{font-weight:700;color:var(--main)}
 .actions{display:flex;gap:8px;flex-wrap:wrap}
 .hidden{display:none!important}
+.mg{color:var(--main)!important;border-top:1px solid var(--line);padding-top:10px}
 .seg{display:flex;gap:6px;margin:0 0 10px}
 .seg button{flex:1;min-height:40px;padding:6px 8px;font-size:15px}
 .seg button.on{background:var(--main);color:#fff;border-color:var(--main);font-weight:700}
@@ -411,7 +412,7 @@ if (typeof module!=='undefined') module.exports = Keiri;
 <script>
 var Store = (function(){
   var onGas = typeof google!=='undefined' && google.script && google.script.run;
-  var LS = 'cleanmore-keiri-demo-v4';
+  var LS = 'cleanmore-keiri-demo-v5';
 
   function gasCall(fn, arg){
     return new Promise(function(res, rej){
@@ -489,7 +490,7 @@ var Store = (function(){
     saveSettings: function(s){
       if (onGas) return gasCall('apiSaveSettings', s);
       var d = lsLoad(); var before = {}; Object.keys(s).forEach(function(k){ before[k] = d.settings[k]; });
-      logLocal(d, '設定変更', Object.keys(s).join(','), Object.keys(s).map(function(k){ return k.indexOf('monthly-')===0 ? '月次チェック '+k.slice(8) : k; }).join('、'), before, s);
+      logLocal(d, '設定変更', Object.keys(s).join(','), Object.keys(s).map(function(k){ return k.indexOf('monthly-')===0 ? '月次チェック '+k.slice(8) : (k.indexOf('mmemo-')===0 ? '引き継ぎメモ '+k.slice(6) : (k==='ruleMemo'?'ルールメモ':k)); }).join('、'), before, s);
       d.settings = Object.assign({}, d.settings, s); lsSave(d); return Promise.resolve(d.settings);
     },
     resetDemo: function(){ mem = null; try{ localStorage.removeItem(LS); }catch(e){} }
@@ -546,16 +547,34 @@ var Store = (function(){
 
   // 月次チェックリスト（その月にやる作業。対象はおもに前月分）。due＝期限の日
   var MONTHLY = [
-    {k:'sales',    due:4,  t:'前月売上の確認（未入力・金額修正・二重計上がないか）'},
-    {k:'inv-make', due:4,  t:'他社間請求データの作成・提出（4日提出。遅れると全社の支払いに影響）'},
-    {k:'inv-fix',  due:5,  t:'他社間請求の相互確定（自社の請求書と相手の支払い通知書が完全一致か照合、請求漏れ確認）'},
-    {k:'reward',   due:10, t:'菅さんの報酬・交通費・駐車場代・諸手当の確定、報酬明細書の作成、経費・手数料の確認'},
-    {k:'approve',  due:12, t:'代表の承認'},
-    {k:'allow',    due:15, t:'諸手当などの振込・支払い確認'},
-    {k:'cash',     due:28, t:'前月分の現金預かり精算（28日頃に菅さんへ金額を連絡し、現金精算書を発行、振込を確認）'},
-    {k:'payout',   due:31, t:'他社間請求・メイン報酬の振込（月末締め・翌月末払い）'},
-    {k:'close',    due:31, t:'月末締め：売上・利益の集計、未入金・未精算の確認、翌月への引き継ぎ'}
+    {g:'1〜4日　他社間請求の作成・提出', due:4, items:[
+      ['m1','前月売上の確認（未入力・金額修正・二重計上がないか）'],
+      ['m2','売上管理表を案件元・媒体・決済方法で絞り込む'],
+      ['m3','電子決済分と現金分に分けて抽出し、請求書スプシへ「値のみ貼り付け」で転記'],
+      ['m4','請求書・支払い通知書を作成（ユアマイスター5:5、その他は施工元6:案件元4）'],
+      ['m5','現金分は「預かり金ご精算書」も作成'],
+      ['m6','4日までに提出（案件元ごとに忘れず）']]},
+    {g:'5日まで　請求金額の照合・確定', due:5, items:[
+      ['m7','自社の請求書と相手の支払い通知書を照合し、金額が完全一致しているか確認'],
+      ['m8','差異があれば相手の経理担当へ連絡し、元データを直して確定']]},
+    {g:'1〜10日　スタッフ報酬の計算', due:10, items:[
+      ['m9','菅さんの確定売上を集計し、報酬を計算（アプリの自動計算とスプシを照合）'],
+      ['m10','交通費・駐車場代・諸手当を確認して加算'],
+      ['m11','10日までに確定し、報酬明細書を作成']]},
+    {g:'12〜15日　承認・振込', due:15, items:[
+      ['m12','12日までに代表が最終承認'],
+      ['m13','15日に諸手当などを振込し、支払済みの記録を残す']]},
+    {g:'28日頃　現金預かりの精算', due:28, items:[
+      ['m14','菅さんへ前月分の現金預かり額を連絡し、現金精算書を発行'],
+      ['m15','振込を確認して、案件を「精算済」にする']]},
+    {g:'月末　締め・確認', due:31, items:[
+      ['m16','他社間請求・メイン報酬の振込を確認（月末締め・翌月末払い）'],
+      ['m17','未精算の現金案件・未入金がないか確認'],
+      ['m18','未処理・未入力・金額不一致がないか最終確認し、売上・利益を集計'],
+      ['m19','翌月へ持ち越す内容を下の引き継ぎメモに書く']]}
   ];
+  var MONTHLY_ALL = [];
+  MONTHLY.forEach(function(g){ g.items.forEach(function(it){ MONTHLY_ALL.push({k:it[0], t:it[1], due:g.due}); }); });
   var DEFAULT_MEMO = [
     '【売上登録のルール】',
     '・売上はお客様のお支払い総額（税込）で登録。ユアマイスターだけ手数料引き後の実入り額（長崎のユアマイスターは業務委託料なのでそのまま）',
@@ -605,8 +624,8 @@ var Store = (function(){
     var unpaid = t.rows.filter(function(x){ return x.c.deposit!=='確認済' && K.receiver(x.c, D.settings)!=='スタッフ（現金）'; });
     if (unpaid.length) alerts.push('<div class="alert info">入金確認がまだの案件：<b>'+unpaid.length+'件</b></div>');
     var mdone = D.settings['monthly-'+state.month] || {};
-    var lateM = MONTHLY.filter(function(m){ return !mdone[m.k] && (state.month < thisMonth() || (state.month===thisMonth() && today>m.due)); });
-    if (lateM.length) alerts.unshift('<div class="alert bad">期限を過ぎた月次作業が <b>'+lateM.length+'件</b>：'+lateM.map(function(m){ return esc(m.t.split('（')[0]); }).join('、')+'</div>');
+    var lateG = MONTHLY.filter(function(g){ return g.items.some(function(it){ return !mdone[it[0]]; }) && (state.month < thisMonth() || (state.month===thisMonth() && today>g.due)); });
+    if (lateG.length) alerts.unshift('<div class="alert bad">期限を過ぎた月次作業があります：'+lateG.map(function(g){ return esc(g.g.replace('　','：')); }).join('、')+'</div>');
     var pend = D.rules.filter(function(r){ return r.pending && !r.deleted; });
     if (pend.length) alerts.push('<div class="alert warn">代表の確認待ちのルールが <b>'+pend.length+'件</b> あります。 <a href="#rules">ルールを見る</a></div>');
 
@@ -639,22 +658,29 @@ var Store = (function(){
       var o = {}; o[key] = cur;
       Store.saveSettings(o).then(reload).then(viewHome);
     }; });
+    var mm = document.getElementById('savemmemo');
+    if (mm) mm.onclick = function(){ var o = {}; o['mmemo-'+state.month] = document.getElementById('mmemo').value;
+      Store.saveSettings(o).then(reload).then(function(){ toast('メモを保存しました'); viewHome(); }); };
   }
   function monthlyCard(){
     var done = D.settings['monthly-'+state.month] || {};
     var isNow = state.month===thisMonth(), today = new Date().getDate(), past = state.month < thisMonth();
-    var n = MONTHLY.filter(function(m){ return done[m.k]; }).length;
-    return '<div class="card"><h2>月次チェックリスト（'+monthLabel(state.month)+'の作業・'+n+'/'+MONTHLY.length+'）</h2>'+
-      '<p class="muted">対象はおもに前月（'+monthLabel(shiftMonth(state.month,-1))+'）分です。チェックするとすぐ保存されます。</p>'+
-      '<div class="progress"><i style="width:'+(n/MONTHLY.length*100)+'%"></i></div>'+
-      MONTHLY.map(function(m){
-        var late = !done[m.k] && (past || (isNow && today>m.due));
-        var soon = !done[m.k] && isNow && !late && today>=m.due-3;
-        return '<label class="cl-item"><input type="checkbox" data-mk="'+m.k+'"'+(done[m.k]?' checked':'')+'>'+
-          '<span class="lbl"><b>'+(m.due===31?'月末':m.due+'日')+'</b>　'+esc(m.t)+
-          (done[m.k]?' <span class="badge ok">'+esc(String(done[m.k]).slice(5).replace('-','/'))+' 完了</span>':'')+
-          (late?' <span class="badge bad">期限切れ</span>':'')+(soon?' <span class="badge warn">もうすぐ</span>':'')+'</span></label>';
-      }).join('')+'</div>';
+    var n = MONTHLY_ALL.filter(function(m){ return done[m.k]; }).length;
+    return '<div class="card"><h2>月次チェックリスト（'+monthLabel(state.month)+'の作業・'+n+'/'+MONTHLY_ALL.length+'）</h2>'+
+      '<p class="muted">上から順に確認し、終わったらチェック（すぐ保存）。対象はおもに前月（'+monthLabel(shiftMonth(state.month,-1))+'）分です。</p>'+
+      '<div class="progress"><i style="width:'+(n/MONTHLY_ALL.length*100)+'%"></i></div>'+
+      MONTHLY.map(function(g){
+        var left = g.items.filter(function(it){ return !done[it[0]]; }).length;
+        var late = left && (past || (isNow && today>g.due));
+        var soon = left && isNow && !late && today>=g.due-3;
+        return '<h3 class="mg">'+esc(g.g)+(late?' <span class="badge bad">期限切れ</span>':'')+(soon?' <span class="badge warn">もうすぐ</span>':'')+(!left?' <span class="badge ok">完了</span>':'')+'</h3>'+
+          g.items.map(function(it){ var d = done[it[0]];
+            return '<label class="cl-item"><input type="checkbox" data-mk="'+it[0]+'"'+(d?' checked':'')+'><span class="lbl">'+esc(it[1])+
+              (d?' <span class="badge ok">'+esc(String(d).slice(5).replace('-','/'))+'</span>':'')+'</span></label>'; }).join('');
+      }).join('')+
+      '<h3 class="mg">今月の注意・引き継ぎメモ</h3><textarea id="mmemo" placeholder="例：ACYの10月分、1件金額確認中">'+esc(D.settings['mmemo-'+state.month]||'')+'</textarea>'+
+      '<div class="actions" style="margin-top:8px"><button id="savemmemo">メモを保存</button></div>'+
+      '<p class="muted">ポイント：売上管理表から転記するときは「特殊貼り付け＞値のみ貼り付け」。請求書と支払い通知書は必ず同額か確認。</p></div>';
   }
   function kpi(l, v, cls){ return '<div class="kpi '+(cls||'')+'"><div class="l">'+l+'</div><div class="v">'+v+'</div></div>'; }
 

@@ -15,7 +15,7 @@ var SHEETS = { cases: '案件', rules: 'ルール', history: '変更履歴', set
 
 // 見出し（日本語｜内部名）。スプレッドシートで見ても分かるように日本語を前に付けています
 var CASE_COLS = [
-  ['ID','id'],['施工日','date'],['お客様名','customer'],['地域','area'],['施工店','sekou'],['案件元','moto'],
+  ['ID','id'],['事業','biz'],['施工日','date'],['お客様名','customer'],['地域','area'],['施工店','sekou'],['案件元','moto'],
   ['媒体','media'],['決済方法','payment'],['売上','sales'],['アップセル','upsell'],['担当','staff'],
   ['口コミ','chkReview'],['LINE','chkLine'],['インスタ','chkInsta'],
   ['交通費','transport'],['駐車場代','parking'],['諸手当','allowance'],
@@ -121,6 +121,17 @@ function sheet_(name, cols) {
     sh.getRange(1, 1, 1, cols.length).setFontWeight('bold').setBackground('#e6f4f2');
     // 数字を勝手に日付などに変えないよう、すべて「書式なしテキスト」で保存
     sh.getRange(1, 1, sh.getMaxRows(), cols.length).setNumberFormat('@');
+  } else {
+    // あとから増えた項目があれば、右端に見出しを足します（既存のデータはそのまま）
+    var have = header_(sh);
+    cols.forEach(function (c) {
+      if (have.indexOf(c[1]) < 0) {
+        var col = sh.getLastColumn() + 1;
+        sh.getRange(1, col).setValue(c[0] + '｜' + c[1]).setFontWeight('bold').setBackground('#e6f4f2');
+        sh.getRange(1, col, sh.getMaxRows(), 1).setNumberFormat('@');
+        have.push(c[1]);
+      }
+    });
   }
   return sh;
 }
