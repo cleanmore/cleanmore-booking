@@ -509,6 +509,73 @@ var Store = (function(){
     var rules = Keiri.DEFAULT_RULES.map(function(r, i){ var x = JSON.parse(JSON.stringify(r)); x.id='r'+(i+1); x.createdAt=now; return x; });
     return {cases:cases, rules:rules, history:[], settings:{cmStaff:['菅 良太'], noRewardStaff:['代表（本部）']}};
   }
+  // ---------- Googleスプレッドシート（claude.ai の Google Sheets コネクタ経由） ----------
+  // 保存先：「クリーンモア経理管理スペース（データ）」。元の月次売上管理表には書き込みません
+  var SHEET_ID = '1biBQQiuz_h2hCkibzB0-I5BFW114Nc9MTKYw0INV70Q';
+  var GS = 'Google Sheets';
+  var TABS = {cases:'案件', rules:'ルール', history:'変更履歴', settings:'設定'};
+  var NUMK = {sales:1, upsell:1, transport:1, parking:1, allowance:1, feeOverride:1, shareOverride:1, rewardOverride:1, value:1};
+  var BOOLK = {chkReview:1, chkLine:1, chkInsta:1, deleted:1, pending:1};
+  var mcp = null, heads = {}, queue = Promise.resolve();
+  function unwrap(r){
+    var p = r && r.payload!==undefined ? r.payload : r;
+    if (typeof p==='string'){ try{ p = JSON.parse(p); }catch(e){} }
+    if (p && p.content && !p.values && typeof p.content==='object' && !Array.isArray(p.content)) p = p.content;
+    return p || {};
+  }
+  function gs(tool, input){ return mcp.callTool(GS, tool, Object.assign({spreadsheetId:SHEET_ID}, input), {cache:false}).then(unwrap); }
+  function colName(n){ var s=''; while(n>0){ var m=(n-1)%26; s=String.fromCharCode(65+m)+s; n=Math.floor((n-1)/26); } return s; }
+  function enc(v){ if (v===null||v===undefined) return ''; if (typeof v==='object') return JSON.stringify(v); if (typeof v==='boolean') return v?'TRUE':'FALSE'; return String(v); }
+  function dec(k, v){
+    v = (v===null||v===undefined) ? '' : String(v);
+    if (k==='checklist'){ try{ return v ? JSON.parse(v) : {}; }catch(e){ return {}; } }
+    if (BOOLK[k]) return v==='TRUE'||v==='true';
+    if (NUMK[k]) return v==='' ? '' : Number(v);
+    return v;
+  }
+  function readTab(t){
+    return gs('get_values', {range: TABS[t]+'!A1:AF6000'}).then(function(p){
+      var rows = p.values || [];
+      var keys = (rows[0]||[]).map(function(h){ var a = String(h).split('｜'); return a[a.length-1]; });
+      heads[t] = keys;
+      // 設定シートの「値」はJSONの文字なので、数字に変換しない
+      return rows.slice(1).map(function(row, i){ var o = {_row:i+2}; keys.forEach(function(k, j){ o[k] = t==='settings' ? (row[j]===undefined?'':String(row[j])) : dec(k, row[j]); }); return o; });
+    });
+  }
+  function rowOf(t, obj){ return heads[t].map(function(k){ return enc(obj[k]); }); }
+  function clean(o){ var x = {}; Object.keys(o).forEach(function(k){ if (k!=='_row') x[k]=o[k]; }); return x; }
+  // 同じIDの行があれば上書き、なければ末尾に追加（書く直前にID列を読み直して、別の端末の追加とぶつからないようにする）
+  function upsertRow(t, obj){
+    return gs('get_values', {range: TABS[t]+'!A1:A6000'}).then(function(p){
+      var ids = (p.values||[]).map(function(r){ return String(r[0]||''); });
+      var i = ids.indexOf(String(obj.id));
+      var row = rowOf(t, obj);
+      if (i>0) return gs('update_values', {range: TABS[t]+'!A'+(i+1)+':'+colName(row.length)+(i+1), values:[row]});
+      return gs('append_values', {range: TABS[t]+'!A1', values:[row]});
+    });
+  }
+  function logSheet(type, id, summary, before, after){
+    return gs('append_values', {range: TABS.history+'!A1', values:[[new Date().toISOString(), 'アプリ', type, String(id), summary,
+      before ? JSON.stringify(clean(before)) : '', after ? JSON.stringify(clean(after)) : '']]});
+  }
+  function serial(fn){ var p = queue.then(fn, fn); queue = p.catch(function(){}); return p; }
+  function sheetsLoad(){
+    return Promise.all([readTab('cases'), readTab('rules'), readTab('history'), readTab('settings')]).then(function(a){
+      var st = {cmStaff:['菅 良太'], noRewardStaff:['代表（本部）']};
+      a[3].forEach(function(r){ if (!r.key) return; try{ st[r.key] = JSON.parse(r.value); }catch(e){ st[r.key] = r.value; } });
+      var d = {cases:a[0].map(clean), rules:a[1].filter(function(r){ return r.id; }).map(clean), history:a[2].map(clean).reverse().slice(0,200), settings:st};
+      d.cases = d.cases.filter(function(c){ return c.id; });
+      if (d.rules.length) return d;
+      // 最初の1回だけ：基本ルールを登録
+      var now = new Date().toISOString();
+      var rs = Keiri.DEFAULT_RULES.map(function(r, i){ var x = JSON.parse(JSON.stringify(r)); x.id='r'+(i+1); x.createdAt=now; return x; });
+      return gs('append_values', {range: TABS.rules+'!A1', values: rs.map(function(r){ return rowOf('rules', r); })})
+        .then(function(){ return logSheet('ルール初期登録', '-', '基本ルール '+rs.length+'件', null, null); })
+        .then(function(){ d.rules = rs; return d; });
+    });
+  }
+  function settingsSummary(s){ return Object.keys(s).map(function(k){ return k.indexOf('monthly-')===0 ? '月次チェック '+k.slice(8) : (k.indexOf('mmemo-')===0 ? '引き継ぎメモ '+k.slice(6) : (k.indexOf('inter-')===0 ? '他社間請求 '+k.slice(6) : (k==='ruleMemo'?'ルールメモ':k))); }).join('、'); }
+
   var mem = null; // 端末に保存できないときは、画面を開いている間だけ覚えておく
   function lsLoad(){ if (mem) return mem; try{ var d = JSON.parse(localStorage.getItem(LS)); if (d && d.cases) return (mem = d); }catch(e){} mem = demoData(); lsSave(mem); return mem; }
   function lsSave(d){ mem = d; try{ localStorage.setItem(LS, JSON.stringify(d)); }catch(e){} }
@@ -517,9 +584,15 @@ var Store = (function(){
       before: before?JSON.stringify(before):'', after: after?JSON.stringify(after):''});
   }
 
-  return {
+  var api = {
     mode: onGas ? 'gas' : 'local',
+    sheetUrl: 'https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/edit',
+    detect: function(){
+      if (onGas || !(window.claude && window.claude.use)) return Promise.resolve(api.mode);
+      return Promise.resolve(window.claude.use('mcp')).then(function(m){ if (m){ mcp = m; api.mode = 'sheets'; } return api.mode; }, function(){ return api.mode; });
+    },
     load: function(){
+      if (api.mode==='sheets') return serial(sheetsLoad);
       if (onGas) return gasCall('apiLoad').then(function(d){
         if (!d.rules || !d.rules.length){
           return gasCall('apiInitRules', Keiri.DEFAULT_RULES).then(function(){ return gasCall('apiLoad'); });
@@ -529,6 +602,11 @@ var Store = (function(){
       return Promise.resolve(lsLoad());
     },
     saveCase: function(c){
+      if (api.mode==='sheets') return serial(function(){
+        var before = null; (api._last||{cases:[]}).cases.forEach(function(x){ if (x.id===c.id) before = x; });
+        c.updatedAt = new Date().toISOString(); if (!c.createdAt) c.createdAt = c.updatedAt;
+        return upsertRow('cases', c).then(function(){ return logSheet(c.deleted ? '案件削除' : (before ? '案件編集' : '案件追加'), c.id, (c.date||'')+' '+(c.customer||''), before, c); }).then(function(){ return c; });
+      });
       if (onGas) return gasCall('apiSaveCase', c);
       var d = lsLoad(); var i = d.cases.findIndex(function(x){ return x.id===c.id; });
       var before = i>=0 ? d.cases[i] : null;
@@ -538,6 +616,11 @@ var Store = (function(){
       lsSave(d); return Promise.resolve(c);
     },
     saveRule: function(r){
+      if (api.mode==='sheets') return serial(function(){
+        var before = null; (api._last||{rules:[]}).rules.forEach(function(x){ if (x.id===r.id) before = x; });
+        if (!r.createdAt) r.createdAt = new Date().toISOString();
+        return upsertRow('rules', r).then(function(){ return logSheet(before ? (r.deleted?'ルール取消':'ルール修正') : 'ルール追加', r.id, r.key+' = '+r.value+'（'+r.from+'から）'+(r.reason?' 理由：'+r.reason:''), before, r); }).then(function(){ return r; });
+      });
       if (onGas) return gasCall('apiSaveRule', r);
       var d = lsLoad(); var i = d.rules.findIndex(function(x){ return x.id===r.id; });
       var before = i>=0 ? d.rules[i] : null;
@@ -547,13 +630,21 @@ var Store = (function(){
       lsSave(d); return Promise.resolve(r);
     },
     saveSettings: function(s){
+      if (api.mode==='sheets') return serial(function(){
+        var keys = Object.keys(s), before = {}, cur = (api._last||{settings:{}}).settings;
+        keys.forEach(function(k){ before[k] = cur[k]; });
+        return keys.reduce(function(pr, k){ return pr.then(function(){ return upsertRow('settings', {id:k, key:k, value:JSON.stringify(s[k])}); }); }, Promise.resolve())
+          .then(function(){ return logSheet('設定変更', keys.join(','), settingsSummary(s), before, s); }).then(function(){ return s; });
+      });
       if (onGas) return gasCall('apiSaveSettings', s);
       var d = lsLoad(); var before = {}; Object.keys(s).forEach(function(k){ before[k] = d.settings[k]; });
       logLocal(d, '設定変更', Object.keys(s).join(','), Object.keys(s).map(function(k){ return k.indexOf('monthly-')===0 ? '月次チェック '+k.slice(8) : (k.indexOf('mmemo-')===0 ? '引き継ぎメモ '+k.slice(6) : (k==='ruleMemo'?'ルールメモ':k)); }).join('、'), before, s);
       d.settings = Object.assign({}, d.settings, s); lsSave(d); return Promise.resolve(d.settings);
     },
-    resetDemo: function(){ mem = null; try{ localStorage.removeItem(LS); }catch(e){} }
+    resetDemo: function(){ mem = null; try{ localStorage.removeItem(LS); }catch(e){} },
+    useDemo: function(){ api.mode = 'local'; }
   };
+  return api;
 })();
 </script>
 
@@ -1005,6 +1096,7 @@ var Store = (function(){
       '<div class="card"><h2>報酬の対象スタッフ</h2><label class="f"><span>名前（カンマ区切り）</span><input type="text" id="staffs" value="'+esc((D.settings.cmStaff||[]).join(', '))+'"></label><button id="savestaff">保存</button></div>'+
       '<div class="card"><h2>変更履歴</h2>'+(D.history.length? '<div class="tablewrap"><table><tr><th>日時</th><th>内容</th><th>対象</th><th>操作した人</th></tr>'+
         D.history.slice(0,100).map(function(h){ return '<tr><td>'+esc(String(h.at).slice(0,16).replace('T',' '))+'</td><td style="text-align:left">'+esc(h.type)+'</td><td style="text-align:left;white-space:normal">'+esc(h.summary)+'</td><td>'+esc(h.user)+'</td></tr>'; }).join('')+'</table></div>' : '<p class="muted">まだ変更はありません。</p>')+'</div>'+
+      (Store.mode==='sheets' ? '<div class="card"><h2>保存先</h2><p><a href="'+Store.sheetUrl+'" target="_blank" rel="noopener">クリーンモア経理管理スペース（データ）</a>（Googleスプレッドシート）</p><p class="muted">入力・変更はこのスプレッドシートの「案件」「ルール」「設定」「変更履歴」シートに保存されます。元の月次売上管理表には書き込みません。シートの見出しや列の順番は変えないでください。</p></div>' : '')+
       (Store.mode==='local' ? '<div class="card"><h2>お試しモード</h2><p class="muted">この端末だけに保存されています。架空データに戻すことができます。</p><button class="danger" id="reset">架空データに戻す</button></div>' : '');
     var rf = document.getElementById('rf');
     rf.key.onchange = function(){ document.getElementById('newmedia').classList.toggle('hidden', rf.key.value!=='__new'); };
@@ -1038,7 +1130,7 @@ var Store = (function(){
 
   // ---------- 共通 ----------
   function save(c){ return Store.saveCase(c).then(reload).catch(function(e){ toast('保存できませんでした：'+e); }); }
-  function reload(){ return Store.load().then(function(d){ D = d; D.settings = D.settings || {cmStaff:['菅 良太']}; D.history = D.history || []; }); }
+  function reload(){ return Store.load().then(function(d){ D = d; Store._last = d; D.settings = D.settings || {cmStaff:['菅 良太']}; D.history = D.history || []; }); }
 
   function route(){
     var h = location.hash.replace(/^#\/?/, '');
@@ -1057,9 +1149,34 @@ var Store = (function(){
     else viewHome();
   }
 
-  document.getElementById('mode').textContent = Store.mode==='gas' ? '保存先：Googleスプレッドシート' : 'お試しモード（この端末だけに保存・架空データ）';
+  function showMode(){ document.getElementById('mode').textContent = Store.mode==='local' ? 'お試しモード（この端末だけに保存・架空データ）' : '保存先：Googleスプレッドシート'; }
+  // つながらないときの理由と直し方（種類ごとに分けて表示）
+  function sheetError(e){
+    var c = e && e.code, m;
+    if (c==='server_not_connected') m = 'Google Sheets のコネクタが追加されていません。claude.ai の「設定 → コネクタ」で Google Sheets を追加してから、もう一度開いてください。';
+    else if (c==='needs_reauth') m = 'Google Sheets のログインが切れています。claude.ai の「設定 → コネクタ」で Google Sheets をつなぎ直してください。';
+    else if (c==='not_in_manifest' || c==='approval_required' || c==='consent_required') m = 'このアプリが Google Sheets を使うことが許可されていません。「もう一度つなぐ」を押して、確認の画面で「許可」を選んでください。';
+    else if (c==='selection_required') m = 'Google Sheets のコネクタが複数あります。表示された画面で使うものを選んでください。';
+    else if (c==='blocked_by_policy') m = '組織の設定で Google Sheets が使えなくなっています。';
+    else if (c==='server_unavailable' || c==='rate_limited') m = 'Google Sheets に一時的につながりません。少し待ってから「もう一度つなぐ」を押してください。';
+    else if (c==='tool_error') m = 'スプレッドシートの読み書きでエラーになりました：'+(e.message||'');
+    else m = 'スプレッドシートにつながりませんでした'+(e && (e.message||e) ? '：'+(e.message||e) : '');
+    return m;
+  }
+  function start(){
+    app.innerHTML = '<div class="card">読み込み中…</div>';
+    showMode();
+    reload().then(function(){ showMode(); route(); }).catch(function(e){
+      var sheets = Store.mode==='sheets';
+      app.innerHTML = '<div class="card"><h2>'+(sheets?'スプレッドシートにつながりません':'読み込みに失敗しました')+'</h2><div class="alert bad">'+esc(sheets ? sheetError(e) : String(e))+'</div>'+
+        '<div class="actions"><button class="primary" id="retry">もう一度つなぐ</button>'+(sheets?'<button id="demo">お試しモード（架空データ）で開く</button>':'')+'</div>'+
+        (sheets?'<p class="muted">お試しモードで入力した内容は、スプレッドシートには保存されません。</p>':'')+'</div>';
+      document.getElementById('retry').onclick = start;
+      var dm = document.getElementById('demo'); if (dm) dm.onclick = function(){ Store.useDemo(); start(); };
+    });
+  }
   window.addEventListener('hashchange', route);
-  reload().then(route).catch(function(e){ app.innerHTML = '<div class="card alert bad">読み込みに失敗しました：'+esc(e)+'</div>'; });
+  Store.detect().then(start);
   window.__keiri = {state:state, data:function(){ return D; }};
 })();
 </script>

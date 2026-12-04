@@ -23,7 +23,7 @@ var CASE_COLS = [
   ['手数料(個別)','feeOverride'],['CM取り分%(個別)','shareOverride'],['報酬(スプシ)','rewardOverride'],
   ['備考','memo'],['チェックリスト','checklist'],['削除','deleted'],['作成日時','createdAt'],['更新日時','updatedAt']
 ];
-var RULE_COLS = [['ID','id'],['項目','key'],['値','value'],['適用開始日','from'],['メモ','memo'],['要確認','pending'],['取消','deleted'],['登録日時','createdAt']];
+var RULE_COLS = [['ID','id'],['項目','key'],['値','value'],['適用開始日','from'],['メモ','memo'],['要確認','pending'],['取消','deleted'],['登録日時','createdAt'],['理由','reason']];
 var HIST_COLS = [['日時','at'],['操作した人','user'],['内容','type'],['対象ID','id'],['概要','summary'],['変更前','before'],['変更後','after']];
 
 function doGet() {
