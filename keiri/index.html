@@ -789,7 +789,7 @@ var Store = (function(){
     if (unsettled.length) alerts.push('<div class="alert warn">スタッフが受け取った売上で未精算が <b>'+unsettled.length+'件・'+yen(unsettled.reduce(function(s,x){ return s+(x.r.sales||0); },0))+'</b> あります（翌月28日頃に前月分をまとめて精算）。</div>');
     var pm = shiftMonth(state.month, -1);
     var prevCash = K.summarize(D.cases, D.rules, D.settings, {month:pm, biz:state.biz}).rows.filter(function(x){ var rc = K.receiver(x.c, D.settings); return (rc==='スタッフ（現金）'||rc==='スタッフ口座') && x.c.settle!=='精算済'; });
-    if (prevCash.length) alerts.unshift('<div class="alert bad">'+monthLabel(pm)+'分のスタッフ受取分（現金・菅さんの口座）が未精算：<b>'+prevCash.length+'件・'+yen(prevCash.reduce(function(s,x){ return s+(x.r.sales||0); },0))+'</b>。28日頃に金額を伝えて現金精算書を発行してください。</div>');
+    if (prevCash.length) alerts.unshift('<div class="alert bad">'+monthLabel(pm)+'分のスタッフ受取分（現金・菅さんの口座）が未精算：<b>'+prevCash.length+'件・'+yen(prevCash.reduce(function(s,x){ return s+(x.r.sales||0); },0))+'</b>。28日頃に金額を伝えて現金精算書を発行してください。 <a href="javascript:void(0)" onclick="document.getElementById(\'cashcard\').scrollIntoView()">精算へ</a></div>');
     var unpaid = t.rows.filter(function(x){ return x.c.deposit!=='確認済' && K.receiver(x.c, D.settings)!=='スタッフ（現金）'; });
     if (unpaid.length) alerts.push('<div class="alert info">入金確認がまだの案件：<b>'+unpaid.length+'件</b></div>');
     var mdone = D.settings['monthly-'+state.month] || {};
@@ -831,7 +831,7 @@ var Store = (function(){
       '<p class="muted">※「売上」はお客様のお支払い総額、「実入り」は手数料と他社の取り分を引いた後、「利益」は実入りから報酬と経費を引いた額です。入金額とは別です。</p>'+
       (alerts.length ? '<div class="card"><h2>確認が必要なこと</h2>'+alerts.join('')+'</div>' : '<div class="card"><div class="alert info">この月の確認事項はありません。</div></div>')+
       '<div class="card"><h2>内訳</h2>'+table(t.byMedia,'媒体別')+table(t.byStore,'店舗別（相手先）')+(t.count?'':'<p class="muted">この月の案件はまだありません。</p>')+'</div>'+
-      sugaCard + monthlyCard();
+      sugaCard + cashCard() + monthlyCard() + openGuide();
     bindBars(viewHome);
     app.querySelectorAll('[data-mk]').forEach(function(b){ b.onchange = function(){
       var key = 'monthly-'+state.month, cur = Object.assign({}, D.settings[key]||{});
@@ -839,12 +839,80 @@ var Store = (function(){
       var o = {}; o[key] = cur;
       Store.saveSettings(o).then(reload).then(viewHome);
     }; });
+    bindCash();
     var sg = document.getElementById('sugaSave');
     if (sg) sg.onclick = function(){ var v = K.num(document.getElementById('sugaIn').value); var o = {}; o[sugaKey] = v===null ? '' : v;
       Store.saveSettings(o).then(reload).then(function(){ toast('報酬額を保存しました'); viewHome(); }); };
     var mm = document.getElementById('savemmemo');
     if (mm) mm.onclick = function(){ var o = {}; o['mmemo-'+state.month] = document.getElementById('mmemo').value;
       Store.saveSettings(o).then(reload).then(function(){ toast('メモを保存しました'); viewHome(); }); };
+  }
+  function openGuide(){
+    return '<details class="card"><summary><b>📱 スマホ・PCですぐ開けるようにする</b></summary>'+
+      '<p><b>iPhone（Safari）</b>：このページを開いて、下の共有ボタン（□に↑）→「ホーム画面に追加」。アプリのようにアイコンから開けます。</p>'+
+      '<p><b>Android（Chrome）</b>：右上の「⋮」→「ホーム画面に追加」。</p>'+
+      '<p><b>パソコン</b>：このページをブックマーク（Ctrl+D／Macは⌘+D）。ブックマークバーに置くと1クリックで開けます。</p>'+
+      '<p class="muted">どの端末から開いても、同じGoogleスプレッドシート（データ）に保存されます。上に「保存先：Googleスプレッドシート」と出ていれば大丈夫です。お試しモードのときは保存されないので注意してください。</p></details>';
+  }
+  // ---------- 菅さん受取分の精算（毎月28日頃・前月分） ----------
+  function cashRows(month){
+    return K.summarize(D.cases, D.rules, D.settings, {month:month, biz:K.CM}).rows.filter(function(x){
+      var rc = K.receiver(x.c, D.settings); return rc==='スタッフ（現金）' || rc==='スタッフ口座'; });
+  }
+  function cashCard(){
+    if (state.biz===K.ARIGATOU) return '';
+    var pm = shiftMonth(state.month, -1), rows = cashRows(pm);
+    if (!rows.length) return '';
+    var open = rows.filter(function(x){ return x.c.settle!=='精算済'; });
+    var cash = rows.filter(function(x){ return K.receiver(x.c, D.settings)==='スタッフ（現金）'; });
+    var acct = rows.filter(function(x){ return K.receiver(x.c, D.settings)==='スタッフ口座'; });
+    function sum(a){ return a.reduce(function(t,x){ return t+(x.r.sales||0); },0); }
+    function list(a){ return '<div class="tablewrap"><table><tr><th>日付</th><th>お客様</th><th>媒体</th><th>金額</th><th>精算</th></tr>'+
+      a.map(function(x){ return '<tr><td>'+esc(x.c.date.slice(5).replace('-','/'))+'</td><td><a href="#case-'+esc(x.c.id)+'">'+esc(x.c.customer||'')+'</a></td><td>'+esc(x.c.media||'')+'</td><td>'+yen(x.r.sales)+'</td><td>'+(x.c.settle==='精算済'?'<span class="badge ok">済</span>':'<span class="badge warn">未</span>')+'</td></tr>'; }).join('')+'</table></div>'; }
+    var rw = K.num(D.settings['sugaReward-'+pm]);
+    var rwAuto = Math.round(K.summarize(D.cases, D.rules, D.settings, {month:pm, biz:K.CM}).rows.reduce(function(a,x){ return a + (K.isCmStaff(x.c.staff, D.settings) ? (x.r.reward||0) : 0); },0));
+    var reward = rw!==null ? rw : rwAuto, held = sum(rows), diff = reward - held;
+    var info = D.settings['cash-'+pm] || {};
+    return '<div class="card" id="cashcard"><h2>菅さん受取分の精算（'+monthLabel(pm)+'分・28日頃）</h2>'+
+      (cash.length ? '<h3 class="mg">現金で受け取った分　'+cash.length+'件・'+yen(sum(cash))+'</h3>'+list(cash) : '')+
+      (acct.length ? '<h3 class="mg">菅さんの口座に入った分（宮崎のくらしのマーケット）　'+acct.length+'件・'+yen(sum(acct))+'</h3>'+list(acct) : '')+
+      '<h3 class="mg">報酬と合わせた差額（報酬明細と同じ考え方）</h3>'+
+      '<div class="kv"><span>菅さんの報酬（'+(rw!==null?'月次シートの金額':'アプリの自動計算・仮')+'）</span><b>'+yen(reward)+'</b></div>'+
+      '<div class="kv"><span>菅さんが受け取った売上</span><b>−'+yen(held)+'</b></div>'+
+      '<div class="kv big"><span>'+(diff>=0?'クリーンモア → 菅さん に支払い':'菅さん → クリーンモア に振込')+'</span><b>'+yen(Math.abs(diff))+'</b></div>'+
+      '<p class="muted">振込手数料などは報酬明細で差し引いてください。報酬が「仮」のときは、月次シートの金額を上の「菅さんの報酬」に入れてから確定してください。</p>'+
+      (info.date ? '<div class="alert info">'+esc(info.date)+' に精算済みとして記録（'+esc(info.method||'')+'・'+yen(info.amount)+'）</div>' : '')+
+      (open.length ? '<div class="actions"><button class="small" id="cashCopy">現金精算書の文面をコピー</button>'+
+        '<button class="primary" id="cashDone">'+open.length+'件を精算済にする</button></div>' : '<div class="alert info">すべて精算済みです。</div>')+
+      '<div id="cashbox"></div></div>';
+  }
+  function bindCash(){
+    var pm = shiftMonth(state.month, -1);
+    var cp = document.getElementById('cashCopy');
+    if (cp) cp.onclick = function(){
+      var rows = cashRows(pm), t = 0;
+      var lines = ['【'+monthLabel(pm)+'分 現金精算書】', '菅 良太 様', '', '下記のとおり、'+monthLabel(pm)+'にお預かりいただいた売上の精算をお願いします。', ''];
+      rows.forEach(function(x){ t += x.r.sales||0; lines.push(x.c.date.replace(/-/g,'/')+'　'+(x.c.customer||'')+' 様　'+(x.c.media||'')+'　'+(K.receiver(x.c, D.settings)==='スタッフ口座'?'口座入金':'現金')+'　'+yen(x.r.sales)); });
+      lines.push('', '合計　'+yen(t), '', 'クリーンモア');
+      var txt = lines.join('\n'), box = document.getElementById('cashbox');
+      box.innerHTML = '<textarea readonly style="min-height:200px">'+esc(txt)+'</textarea><p class="muted">コピーできないときは、枠を長押しして全選択→コピーしてください。</p>';
+      var ta = box.querySelector('textarea'); ta.focus(); ta.select();
+      try { if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function(){ toast('コピーしました'); }, function(){}); } catch(e){}
+    };
+    var dn = document.getElementById('cashDone');
+    if (dn) dn.onclick = function(){
+      var open = cashRows(pm).filter(function(x){ return x.c.settle!=='精算済'; });
+      var amt = open.reduce(function(t,x){ return t+(x.r.sales||0); },0);
+      ask(monthLabel(pm)+'分の菅さん受取分 '+open.length+'件・'+yen(amt)+' を「精算済」にしますか？\n（振込を確認した、または報酬と相殺したときに押してください）').then(function(ok){
+        if (!ok) return;
+        dn.disabled = true; dn.textContent = '保存中…';
+        var p = Promise.resolve();
+        open.forEach(function(x){ p = p.then(function(){ var c = JSON.parse(JSON.stringify(x.c)); c.settle = '精算済'; return Store.saveCase(c); }); });
+        p.then(function(){ var o = {}; o['cash-'+pm] = {date:new Date().toISOString().slice(0,10), method:'振込または報酬と相殺', amount:amt}; return Store.saveSettings(o); })
+         .then(reload).then(function(){ toast('精算済にしました'); viewHome(); })
+         .catch(function(e){ toast('保存に失敗しました：'+(e && (e.message||e.code) || e)); reload().then(viewHome); });
+      });
+    };
   }
   function monthlyCard(){
     var done = D.settings['monthly-'+state.month] || {};
