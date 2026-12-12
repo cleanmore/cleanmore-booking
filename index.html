@@ -8,7 +8,7 @@
 <link rel="canonical" href="https://cleanmore.github.io/cleanmore-booking/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="エアコンクリーニング クリーンモア（長崎）｜ご予約フォーム">
-<meta property="og:description" content="壁掛けエアコン8,900円/台。女性スタッフ在籍・当日対応OK・エコ洗剤使用。長崎市・諫早市・長与町・時津町対応。">
+<meta property="og:description" content="壁掛けエアコン8,900円/台。女性スタッフ在籍・当日対応は電話で相談・エコ洗剤使用。長崎市・長与町・時津町・宮崎市対応。">
 <meta property="og:url" content="https://cleanmore.github.io/cleanmore-booking/">
 <meta property="og:locale" content="ja_JP">
 <!-- MEO：Googleにお店の情報を伝える構造化データ。GBP（Googleビジネスプロフィール）と同じ内容にそろえること -->
@@ -20,11 +20,10 @@
   "url": "https://cleanmore.github.io/cleanmore-booking/",
   "telephone": "+81-80-6441-7040",
   "priceRange": "¥8,900〜",
-  "description": "長崎のエアコンクリーニング専門店。女性スタッフ在籍・当日対応OK・エコ洗剤使用。",
+  "description": "長崎のエアコンクリーニング専門店。女性スタッフ在籍・当日対応は電話で相談・エコ洗剤使用。",
   "address": { "@type": "PostalAddress", "addressRegion": "長崎県", "addressCountry": "JP" },
   "areaServed": [
     { "@type": "City", "name": "長崎市" },
-    { "@type": "City", "name": "諫早市" },
     { "@type": "City", "name": "長与町" },
     { "@type": "City", "name": "時津町" }
   ],
@@ -97,6 +96,11 @@
   footer a{color:var(--main-d)}
   .sticky{position:sticky;bottom:0;background:rgba(255,255,255,.96);border-top:1px solid var(--line);padding:10px 16px;display:flex;justify-content:space-between;align-items:center;font-weight:700;margin:0 -16px}
   .sticky span{color:var(--main-d);font-size:20px}
+  .area-btn{display:block;width:100%;font-size:18px;font-weight:800;color:var(--main-d);background:#fff;border:2px solid var(--main);border-radius:14px;padding:16px;margin-bottom:12px;cursor:pointer;font-family:inherit}
+  .area-btn small{display:block;font-size:13px;font-weight:400;color:var(--sub)}
+  .area-now{font-size:14px;font-weight:700;margin:0 0 14px}
+  .area-now button{background:none;border:none;color:var(--main-d);text-decoration:underline;font:inherit;font-weight:400;cursor:pointer}
+  [hidden]{display:none !important}
   .concept{color:var(--main-d);font-size:15px;font-weight:700;margin:0 0 6px}
 </style>
 </head>
@@ -104,8 +108,8 @@
 <div class="wrap">
   <header>
     <div class="badges">
-      <span class="badge">女性スタッフ在籍</span>
-      <span class="badge">当日対応OK</span>
+      <span class="badge" data-only="nagasaki" hidden>女性スタッフ在籍</span>
+      <span class="badge" data-only="nagasaki" hidden>当日対応は電話で相談</span>
       <span class="badge">エコ洗剤使用</span>
     </div>
     <h1>エアコンクリーニング<br>ご予約フォーム</h1>
@@ -113,7 +117,14 @@
     <p class="lead">台数とオプションを選ぶと概算金額が出ます。送信後すぐに確認メールが届き、作業日は担当者からご連絡のうえ確定します。</p>
   </header>
 
-  <form id="bookingForm" novalidate>
+  <section class="card" id="areaSelect">
+    <h2>どちらの地域のご依頼ですか？</h2>
+    <button type="button" class="area-btn" data-area="nagasaki">長崎<small>長崎市・長与町・時津町</small></button>
+    <button type="button" class="area-btn" data-area="miyazaki">宮崎<small>宮崎市</small></button>
+  </section>
+
+  <form id="bookingForm" novalidate hidden>
+    <p class="area-now">ご依頼の地域：<span id="areaName"></span> <button type="button" id="areaChange">地域を変える</button></p>
     <!-- ===== 1. 台数とオプション ===== -->
     <section class="card">
       <h2>1. 台数とオプションを選ぶ</h2>
@@ -193,10 +204,6 @@
         <label for="city">市町<span class="req">必須</span></label>
         <select id="city" name="city">
           <option value="">選択してください</option>
-          <optgroup label="長崎県">
-            <option>長崎市</option><option>諫早市</option><option>長与町</option><option>時津町</option>
-          </optgroup>
-          <option value="長崎県外">上記以外の地域（備考にご記入ください）</option>
         </select>
         <div class="error-msg">市町を選択してください</div>
       </div>
@@ -253,8 +260,8 @@
         <label for="source">クリーンモアを何で知りましたか？<span class="req">必須</span></label>
         <select id="source" name="source">
           <option value="">選択してください</option>
-          <option>Google検索</option><option>Googleマップ</option><option>Instagram</option><option>LINE</option>
-          <option>くらしのマーケット</option><option>ミツモア</option><option>チラシ・ポスティング</option><option>広告</option>
+          <option>Google検索</option><option>AI検索🔍</option><option>Instagram</option><option>LINE</option>
+          <option>くらしのマーケット</option><option>ミツモア</option><option>チラシ・ポスティング</option><option>動画広告</option>
           <option>家族・知人の紹介</option><option>以前利用した</option><option>その他</option>
         </select>
         <div class="error-msg">選択してください</div>
@@ -262,12 +269,12 @@
       <div class="field">
         <span class="legend">クリーンモアを選んでいただいた理由 <span class="opt">任意・複数可</span></span>
         <div class="choices" data-name="reasons">
-          <label><input type="checkbox" value="女性スタッフがいる">女性スタッフがいる</label>
+          <label data-only="nagasaki"><input type="checkbox" value="女性スタッフがいる">女性スタッフがいる</label>
           <label><input type="checkbox" value="口コミ・評価が良い">口コミ・評価が良い</label>
           <label><input type="checkbox" value="料金がわかりやすい">料金がわかりやすい</label>
-          <label><input type="checkbox" value="当日・急ぎでも対応してくれる">当日・急ぎでも対応してくれる</label>
+          <label data-only="nagasaki"><input type="checkbox" value="当日・急ぎでも対応してくれる">当日・急ぎでも対応してくれる</label>
           <label><input type="checkbox" value="エコ洗剤を使っている">エコ洗剤を使っている</label>
-          <label><input type="checkbox" value="地元・長崎の業者">地元・長崎の業者</label>
+          <label><input type="checkbox" id="localReason" value="地元・長崎の業者"><span id="localText">地元・長崎の業者</span></label>
           <label><input type="checkbox" value="家族・知人のすすめ">家族・知人のすすめ</label>
           <label><input type="checkbox" value="以前利用して満足した">以前利用して満足した</label>
           <label><input type="checkbox" value="その他">その他</label>
@@ -309,7 +316,7 @@
     <div>☎ <a id="shopTelLink" href="#"><span id="shopTel"></span></a>　受付 <span id="shopHours"></span></div>
   </footer>
 
-  <div class="sticky" id="sticky">概算 <span id="stickyTotal">¥0</span></div>
+  <div class="sticky" id="sticky" hidden>概算 <span id="stickyTotal">¥0</span></div>
 </div>
 
 <script>
@@ -324,9 +331,10 @@ const CONFIG = {
   SHOP_HOURS: '9:00〜18:00',
   // 料金（税込）
   PRICES: {
-    base:    { label: 'エアコン（壁掛け）', price: 8900, min: 1, desc: '8,900円/台' },
+    base:    { label: 'エアコン（壁掛け）', price: 8900, multiPrice: 8000, min: 1, desc: '8,900円/台（2台以上は1台8,000円）' },
     autoClean:{ label: 'うち、お掃除機能付き', price: 6000, desc: '＋6,000円/台', capByBase: true },
-    set3:    { label: '3点セット', price: 7000, desc: '防カビ抗菌コート＋室外機＋ドレンホース｜7,000円/台（別々なら9,500円）', option: true },
+    set3:    { label: 'おすすめ｜これを頼めば安心3点セット👑', price: 7000, desc: '防カビ抗菌コート＋室外機＋ドレンホース｜7,000円/台（別々なら9,500円）', option: true },
+    set2:    { label: '気軽に｜おてがる2点セット🌿', price: 5000, desc: '室外機＋防カビ抗菌コート｜5,000円/台（別々なら7,000円）', option: true },
     coat:    { label: '防カビ・抗菌コート', price: 3000, desc: '3,000円/台', option: true },
     outdoor: { label: '室外機クリーニング', price: 4000, desc: '4,000円/台', option: true },
     drain:   { label: 'ドレンホース洗浄', price: 2500, desc: '2,500円/台', option: true }
@@ -334,6 +342,40 @@ const CONFIG = {
 };
 
 /* ================================================================ */
+// 地域ごとの違い
+const AREAS = {
+  nagasaki: { name: '長崎', cities: ['長崎市','長与町','時津町'], zip: '850-0000' },
+  miyazaki: { name: '宮崎', cities: ['宮崎市'], zip: '880-0000' }
+};
+let area = '';
+
+function setArea(key){
+  area = key; const a = AREAS[key] || null;
+  document.getElementById('areaSelect').hidden = !!a;
+  document.getElementById('bookingForm').hidden = !a;
+  document.getElementById('sticky').hidden = !a;
+  document.querySelectorAll('[data-only]').forEach(el => {
+    el.hidden = el.dataset.only !== key;
+    if (el.hidden) el.querySelectorAll('input').forEach(i => i.checked = false);
+  });
+  if (!a) return;
+  document.getElementById('areaName').textContent = a.name;
+  document.getElementById('city').innerHTML = '<option value="">選択してください</option>'
+    + a.cities.map(c => `<option>${c}</option>`).join('')
+    + '<option value="対応エリア外">上記以外の地域（備考にご記入ください）</option>';
+  document.getElementById('zip').placeholder = '例）' + a.zip;
+  document.getElementById('name').placeholder = `例）${a.name} 花子`;
+  document.getElementById('localReason').value = document.getElementById('localText').textContent = `地元・${a.name}の業者`;
+  // ハガキの選択肢は宮崎だけ（iPhoneはoptionを隠せないので追加・削除する）
+  const source = document.getElementById('source');
+  source.querySelector('[data-postcard]')?.remove();
+  if (key === 'miyazaki'){
+    const o = new Option('ハガキを持っている'); o.dataset.postcard = '';
+    source.add(o, [...source.options].find(x => x.text === 'その他'));
+  }
+  document.title = `エアコンクリーニング ご予約フォーム｜クリーンモア（${a.name}）`;
+}
+
 const qty = {};
 const yen = n => '¥' + n.toLocaleString('ja-JP');
 
@@ -373,7 +415,8 @@ function calc(){
   let total = 0; const lines = [];
   for (const [k, it] of Object.entries(CONFIG.PRICES)){
     if (!qty[k]) continue;
-    const sub = it.price * qty[k]; total += sub;
+    const unit = (it.multiPrice && qty[k] >= 2) ? it.multiPrice : it.price; // 2台以上は割引単価
+    const sub = unit * qty[k]; total += sub;
     lines.push(`${it.label} × ${qty[k]}台：${yen(sub)}`);
   }
   return { total, lines };
@@ -433,12 +476,12 @@ function validate(){
 function collect(){
   const { total } = calc();
   return {
-    type: 'booking',
+    type: 'booking', area: AREAS[area]?.name || '',
     name: val('name'), tel: val('tel'), email: val('email'),
     city: val('city'), zip: val('zip'), address: val('address'),
     housing: checked('housing')[0] || '',
     units: qty.base, autoClean: qty.autoClean,
-    set3: qty.set3, coat: qty.coat, outdoor: qty.outdoor, drain: qty.drain,
+    set3: qty.set3, set2: qty.set2, coat: qty.coat + qty.set2, outdoor: qty.outdoor + qty.set2, drain: qty.drain,
     estimate: total,
     symptoms: checked('symptoms').join('、'),
     maker: val('maker'), age: val('age'), lastCleaning: val('lastCleaning'),
@@ -447,7 +490,7 @@ function collect(){
     date3: val('date3'), time3: val('time3'),
     payment: checked('payment')[0] || '', parking: checked('parking')[0] || '',
     otherCleaning: checked('otherCleaning').join('、'),
-    source: val('source'), referral: val('referral'), note: val('note'), reasons: checked('reasons').join('、'), reasonNote: val('reasonNote'),
+    source: val('source'), referral: val('referral'), note: [val('note'), qty.set2 ? `【2点セット（室外機＋抗菌コート）×${qty.set2}台】` : ''].filter(Boolean).join('\n'), reasons: checked('reasons').join('、'), reasonNote: val('reasonNote'),
     optin: document.getElementById('optin').checked ? 'はい' : 'いいえ',
     website: val('cm_hp_x7'), // ハニーポット
     ua: navigator.userAgent, page: location.href,
@@ -491,10 +534,14 @@ document.getElementById('shopTel').textContent = CONFIG.SHOP_TEL;
 document.getElementById('shopTelLink').href = 'tel:' + CONFIG.SHOP_TEL.replace(/[^\d]/g,'');
 document.getElementById('shopHours').textContent = CONFIG.SHOP_HOURS;
 // ?utm=gbp などで来た人は「何で知りましたか？」を自動選択（GBPのウェブサイト欄・チラシQRに付ける）
-const UTM_SOURCE = { gbp: 'Googleマップ', flyer: 'チラシ・ポスティング', instagram: 'Instagram', line: 'LINE', ad: '広告' };
+const UTM_SOURCE = { gbp: 'Google検索', flyer: 'チラシ・ポスティング', instagram: 'Instagram', line: 'LINE', ad: '動画広告' };
 const utmSource = UTM_SOURCE[new URLSearchParams(location.search).get('utm')];
 if (utmSource) document.getElementById('source').value = utmSource;
 buildItems(); buildDates(); render();
+document.querySelectorAll('.area-btn').forEach(b => b.addEventListener('click', () => { setArea(b.dataset.area); window.scrollTo(0,0); }));
+document.getElementById('areaChange').addEventListener('click', () => { setArea(''); window.scrollTo(0,0); });
+// ?area=miyazaki のようなURLなら最初から選んだ状態にする
+setArea(new URLSearchParams(location.search).get('area'));
 </script>
 </body>
 </html>
