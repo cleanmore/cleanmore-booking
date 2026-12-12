@@ -278,6 +278,10 @@
         <p class="note">このフォームでご予約されたお客様の紹介コードのみ使えます。</p>
       </div>
       <div class="field">
+        <label for="referrerName">紹介者様のお名前 <span class="opt">任意・コードが分からない場合も1,000円OFF🎁</span></label>
+        <input type="text" id="referrerName" name="referrerName" placeholder="例）長崎 花子">
+      </div>
+      <div class="field">
         <label for="note">ご要望・備考 <span class="opt">任意</span></label>
         <textarea id="note" name="note" placeholder="例）2台目は寝室です。午前中が希望です。"></textarea>
       </div>
@@ -406,6 +410,8 @@ function buildItems(){
 // 全角や小文字で入力されても受け付ける
 const refCode = () => val('referral').normalize('NFKC').toUpperCase();
 
+const validCode = () => /^CM-\d{8}-\d{4}$/.test(refCode());
+
 function calc(){
   let total = 0; const lines = [];
   for (const [k, it] of Object.entries(CONFIG.PRICES)){
@@ -414,8 +420,9 @@ function calc(){
     const sub = unit * qty[k]; total += sub;
     lines.push(`${it.label} × ${qty[k]}台：${yen(sub)}`);
   }
+  if (qty.base >= 2) lines.push('✨ 台数割適用中（エアコン1台8,000円）');
   // 紹介コードが入力されていれば1回だけ1,000円引き（コードが正しいかは受付後に確認）
-  if (total && /^CM-\d{8}-\d{4}$/.test(refCode())){ total -= 1000; lines.push('紹介コード割引：-¥1,000'); }
+  if (total && (validCode() || val('referrerName'))){ total -= 1000; lines.push('🎁 紹介特典割引：-¥1,000'); }
   return { total, lines };
 }
 
@@ -487,7 +494,8 @@ function collect(){
     date3: val('date3'), time3: val('time3'),
     payment: checked('payment')[0] || '', parking: checked('parking')[0] || '',
     otherCleaning: checked('otherCleaning').join('、'),
-    source: val('source'), referral: refCode(), note: [val('note'), qty.set2 ? `【2点セット（室外機＋抗菌コート）×${qty.set2}台】` : ''].filter(Boolean).join('\n'), reasons: checked('reasons').join('、'), reasonNote: val('reasonNote'),
+    source: val('source'), // 正しい形のコードがなければ、お名前を紹介コード欄に記録する
+    referral: !validCode() && val('referrerName') ? `お名前：${val('referrerName')}` : refCode(), note: [val('note'), val('referrerName') ? `【紹介者様：${val('referrerName')}】` : '', qty.set2 ? `【2点セット（室外機＋抗菌コート）×${qty.set2}台】` : ''].filter(Boolean).join('\n'), reasons: checked('reasons').join('、'), reasonNote: val('reasonNote'),
     optin: document.getElementById('optin').checked ? 'はい' : 'いいえ',
     website: val('cm_hp_x7'), // ハニーポット
     ua: navigator.userAgent, page: location.href,
@@ -535,7 +543,7 @@ const UTM_SOURCE = { gbp: 'Google検索', flyer: 'チラシ・ポスティング
 const utmSource = UTM_SOURCE[new URLSearchParams(location.search).get('utm')];
 if (utmSource) document.getElementById('source').value = utmSource;
 buildItems(); buildDates(); render();
-document.getElementById('referral').addEventListener('input', render);
+['referral','referrerName'].forEach(id => document.getElementById(id).addEventListener('input', render));
 document.querySelectorAll('.area-btn').forEach(b => b.addEventListener('click', () => { setArea(b.dataset.area); window.scrollTo(0,0); }));
 document.getElementById('areaChange').addEventListener('click', () => { setArea(''); window.scrollTo(0,0); });
 // ?area=miyazaki のようなURLなら最初から選んだ状態にする
