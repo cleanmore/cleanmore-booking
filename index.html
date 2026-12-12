@@ -112,13 +112,13 @@
       <span class="badge" data-only="nagasaki" hidden>当日対応は電話で相談</span>
       <span class="badge">エコ洗剤使用</span>
     </div>
-    <h1>エアコンクリーニング<br>ご予約フォーム</h1>
+    <h1>❄️エアコンクリーニング<br>ご予約フォーム</h1>
     <p class="concept">家も心もスッキリするクリーニングを提供します🌿</p>
     <p class="lead">台数とオプションを選ぶと概算金額が出ます。送信後すぐに確認メールが届き、作業日は担当者からご連絡のうえ確定します。</p>
   </header>
 
   <section class="card" id="areaSelect">
-    <h2>どちらの地域のご依頼ですか？</h2>
+    <h2>📍どちらの地域のご依頼ですか？</h2>
     <button type="button" class="area-btn" data-area="nagasaki">長崎<small>長崎市・長与町・時津町</small></button>
     <button type="button" class="area-btn" data-area="miyazaki">宮崎<small>宮崎市</small></button>
   </section>
@@ -127,7 +127,7 @@
     <p class="area-now">ご依頼の地域：<span id="areaName"></span> <button type="button" id="areaChange">地域を変える</button></p>
     <!-- ===== 1. 台数とオプション ===== -->
     <section class="card">
-      <h2>1. 台数とオプションを選ぶ</h2>
+      <h2>🧮 1. 台数とオプションを選ぶ</h2>
       <div id="items"></div>
 
       <div class="total" aria-live="polite">
@@ -140,7 +140,7 @@
 
     <!-- ===== 2. エアコンの状態 ===== -->
     <section class="card">
-      <h2>2. エアコンの状態を教えてください</h2>
+      <h2>🔍 2. エアコンの状態を教えてください</h2>
       <div class="field">
         <span class="legend">気になっていること <span class="opt">任意・複数可</span></span>
         <div class="choices" data-name="symptoms">
@@ -183,7 +183,7 @@
 
     <!-- ===== 3. ご予約情報 ===== -->
     <section class="card">
-      <h2>3. ご予約情報を入力する</h2>
+      <h2>📝 3. ご予約情報を入力する</h2>
 
       <div class="field" data-required>
         <label for="name">お名前<span class="req">必須</span></label>
@@ -273,8 +273,9 @@
         <textarea id="reasonNote" name="reasonNote" style="margin-top:8px" placeholder="よろしければ、決め手になったことを教えてください"></textarea>
       </div>
       <div class="field">
-        <label for="referral">紹介コード <span class="opt">任意・ご家族やお知り合いから紹介された方</span></label>
-        <input type="text" id="referral" name="referral">
+        <label for="referral">紹介コード <span class="opt">任意・入力すると1,000円OFF🎁（コードは受付後に確認します）</span></label>
+        <input type="text" id="referral" name="referral" placeholder="例）CM-20261201-1234">
+        <p class="note">このフォームでご予約されたお客様の紹介コードのみ使えます。</p>
       </div>
       <div class="field">
         <label for="note">ご要望・備考 <span class="opt">任意</span></label>
@@ -288,14 +289,14 @@
       <!-- スパム対策（人には見えない欄） -->
       <div class="hp" aria-hidden="true"><label>この欄は入力しないでください<input type="text" id="cm_hp_x7" name="cm_hp_x7" tabindex="-1" autocomplete="off"></label></div>
 
-      <button type="submit" class="submit" id="submitBtn">この内容で予約する</button>
+      <button type="submit" class="submit" id="submitBtn">✨この内容で予約する✨</button>
       <p class="after">送信後、確認メールをお送りします。作業日は担当者よりご連絡のうえ確定します。</p>
       <p class="error-msg" id="sendError" style="text-align:center"></p>
     </section>
   </form>
 
   <section class="card done" id="done">
-    <h2>ご予約を受け付けました</h2>
+    <h2>🎉ご予約を受け付けました</h2>
     <p>受付番号</p>
     <p class="id" id="doneId"></p>
     <p>確認メールをお送りしました。届かない場合は迷惑メールフォルダをご確認いただくか、お電話ください。</p>
@@ -402,6 +403,9 @@ function buildItems(){
   });
 }
 
+// 全角や小文字で入力されても受け付ける
+const refCode = () => val('referral').normalize('NFKC').toUpperCase();
+
 function calc(){
   let total = 0; const lines = [];
   for (const [k, it] of Object.entries(CONFIG.PRICES)){
@@ -410,6 +414,8 @@ function calc(){
     const sub = unit * qty[k]; total += sub;
     lines.push(`${it.label} × ${qty[k]}台：${yen(sub)}`);
   }
+  // 紹介コードが入力されていれば1回だけ1,000円引き（コードが正しいかは受付後に確認）
+  if (total && /^CM-\d{8}-\d{4}$/.test(refCode())){ total -= 1000; lines.push('紹介コード割引：-¥1,000'); }
   return { total, lines };
 }
 
@@ -481,7 +487,7 @@ function collect(){
     date3: val('date3'), time3: val('time3'),
     payment: checked('payment')[0] || '', parking: checked('parking')[0] || '',
     otherCleaning: checked('otherCleaning').join('、'),
-    source: val('source'), referral: val('referral'), note: [val('note'), qty.set2 ? `【2点セット（室外機＋抗菌コート）×${qty.set2}台】` : ''].filter(Boolean).join('\n'), reasons: checked('reasons').join('、'), reasonNote: val('reasonNote'),
+    source: val('source'), referral: refCode(), note: [val('note'), qty.set2 ? `【2点セット（室外機＋抗菌コート）×${qty.set2}台】` : ''].filter(Boolean).join('\n'), reasons: checked('reasons').join('、'), reasonNote: val('reasonNote'),
     optin: document.getElementById('optin').checked ? 'はい' : 'いいえ',
     website: val('cm_hp_x7'), // ハニーポット
     ua: navigator.userAgent, page: location.href,
@@ -529,6 +535,7 @@ const UTM_SOURCE = { gbp: 'Google検索', flyer: 'チラシ・ポスティング
 const utmSource = UTM_SOURCE[new URLSearchParams(location.search).get('utm')];
 if (utmSource) document.getElementById('source').value = utmSource;
 buildItems(); buildDates(); render();
+document.getElementById('referral').addEventListener('input', render);
 document.querySelectorAll('.area-btn').forEach(b => b.addEventListener('click', () => { setArea(b.dataset.area); window.scrollTo(0,0); }));
 document.getElementById('areaChange').addEventListener('click', () => { setArea(''); window.scrollTo(0,0); });
 // ?area=miyazaki のようなURLなら最初から選んだ状態にする
